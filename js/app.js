@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.23.4';
+const APP_VERSION = '1.24.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -772,6 +772,41 @@ function normalizeName(s) {
   return String(s || '').trim().replace(EN_TITLES, '').replace(HONORIFICS, '').trim().toLowerCase();
 }
 
+// 비슷한 이름 찾기: 외국 이름은 표기가 제각각(캐롤라인/캐럴라인/케롤라인)이라 자모로 풀어서 헷갈리는 모음을 같게 보고,
+// 한 글자쯤 틀려도(짧으면 0, 6자모 이상 1, 10자모 이상 2) 비슷하다고 봄
+const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
+const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
+const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
+const V_SAME = { 'ㅐ': 'ㅔ', 'ㅒ': 'ㅖ', 'ㅗ': 'ㅓ', 'ㅛ': 'ㅕ', 'ㅙ': 'ㅞ', 'ㅚ': 'ㅞ', 'ㅘ': 'ㅝ', 'ㅢ': 'ㅣ' };
+function soundKey(str) {
+  let out = '';
+  for (const ch of normalizeName(str)) {
+    const c = ch.charCodeAt(0) - 0xac00;
+    if (c >= 0 && c < 11172) {
+      const L = CHO[Math.floor(c / 588)]; const V = JUNG[Math.floor((c % 588) / 28)]; const T = JONG[c % 28];
+      out += (L === 'ㅇ' ? '' : L) + (V_SAME[V] || V) + T; // 소리 없는 ㅇ은 빼기
+    } else if (/[a-z0-9\u3131-\u3163]/.test(ch)) out += V_SAME[ch] || ch;
+  }
+  return out.replace(/(.)\1+/g, '$1'); // 같은 소리 겹침은 하나로 (다아시 = 다시, 캐롤라인의 ㄹㄹ)
+}
+// q가 s 안 어딘가와 몇 글자 차이로 비슷한지 (부분 일치 편집 거리)
+function nearDist(q, s) {
+  if (!q) return Infinity;
+  let prev = new Array(s.length + 1).fill(0);
+  for (let i = 1; i <= q.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= s.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (q[i - 1] === s[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return Math.min(...prev);
+}
+function similar(query, name) {
+  const q = soundKey(query); const n = soundKey(name);
+  if (q.length < 2 || !n) return false;
+  const allow = q.length >= 10 ? 2 : q.length >= 6 ? 1 : 0; // 짧으면 소리가 같아야, 길면 한두 자모 차이까지
+  return nearDist(q, n) <= allow;
+}
+
 function findPeople(query, page) {
   const q = normalizeName(query);
   if (!q) return [];
@@ -783,9 +818,12 @@ function findPeople(query, page) {
     if (p.family) names.push({ name: p.family, kind: '가문' });
     if (marriedVisible(p, page)) names.push({ name: p.marriedFamily, kind: '결혼 후 가문' });
     const hit = names.find((n) => normalizeName(n.name).includes(q) || q.includes(normalizeName(n.name)) && normalizeName(n.name).length >= 2);
-    if (hit) out.push({ p, hit });
+    if (hit) { out.push({ p, hit }); continue; }
+    const near = names.find((n) => n.kind !== '가문' && n.kind !== '결혼 후 가문' && similar(q, n.name));
+    if (near) out.push({ p, hit: { ...near, similar: true } });
   }
-  return out;
+  // 정확히 맞는 것 먼저, 비슷한 이름은 뒤에
+  return out.sort((a, b) => !!a.hit.similar - !!b.hit.similar);
 }
 
 function personCard(p, page, hit, checked) {
@@ -956,7 +994,7 @@ function attachGraphSearch(box, getGraph, onChange, inline) {
     res = q ? findPeople(q, page()).slice(0, 6) : [];
     const hid = q ? hiddenHits(q) : [];
     list.innerHTML = q
-      ? res.map(({ p, hit }, i) => `<button type="button" class="gs-item" data-i="${i}"><b>${esc(p.name)}</b>${hit && hit.kind !== '대표 이름' ? `<small>${esc(hit.name)} · ${esc(hit.kind)}</small>` : ''}</button>`).join('') +
+      ? res.map(({ p, hit }, i) => `<button type="button" class="gs-item" data-i="${i}"><b>${esc(p.name)}</b>${hit?.similar ? `<small>비슷한 이름${hit.kind !== '대표 이름' ? ` · ${esc(hit.name)}` : ''}</small>` : hit && hit.kind !== '대표 이름' ? `<small>${esc(hit.name)} · ${esc(hit.kind)}</small>` : ''}</button>`).join('') +
         hid.map(({ p, masked }) => `<div class="gs-hidden"><b>${esc(masked)}</b> 아직 안 만난 인물 <button type="button" class="mini" data-reveal="${p.id}">만났어요</button></div>`).join('') ||
         '<div class="gs-none">이 쪽까지는 그런 이름이 없어요</div>'
       : '';
