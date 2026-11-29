@@ -192,7 +192,32 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     return best || big;
   }
   let near = null; // 강조 중 이어진 인물
+  // 움직임 측정(설정에서 켰을 때): 움직이는 동안 장면 간격을 모아서, 멈추면 왼쪽 위에 표시
+  const meterOn = (() => { try { return localStorage.getItem('fpsMeter') === '1'; } catch { return false; } })();
+  let meterEl = null; let frames = [];
+  if (meterOn && canvas.parentElement) {
+    meterEl = document.createElement('div');
+    meterEl.className = 'fps-meter';
+    meterEl.textContent = '움직이면 측정돼요';
+    canvas.parentElement.append(meterEl);
+  }
+  const meterTick = () => {
+    if (!meterEl) return;
+    const now = performance.now();
+    if (frames.length && now - frames[frames.length - 1] > 300) frames = []; // 새 움직임
+    frames.push(now);
+  };
+  const meterShow = () => {
+    if (!meterEl || frames.length < 5) return;
+    let worst = 0;
+    for (let i = 1; i < frames.length; i++) worst = Math.max(worst, frames[i] - frames[i - 1]);
+    const fps = ((frames.length - 1) / (frames[frames.length - 1] - frames[0])) * 1000;
+    meterEl.textContent = `${Math.round(fps)}장면/초 · 가장 긴 멈춤 ${Math.round(worst)}ms`;
+    meterEl.classList.toggle('bad', fps < 45 || worst > 50);
+    frames = [];
+  };
   function render() {
+    meterTick();
     // (크기 재기는 매 프레임 하지 않음: 화면 배치를 다시 계산하게 만들어서 끊김의 원인. 크기 변화는 ResizeObserver가 알려줌)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -262,6 +287,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   // 멈춘 뒤: 필요하면 지금 배율로 다시 굽고, 관계 이름을 살며시 보이기
   let fadeAnim = 0;
   function settled() {
+    meterShow();
     bakeAll();
     cancelAnimationFrame(fadeAnim);
     const t0 = performance.now();
