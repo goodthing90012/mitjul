@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.24.1';
+const APP_VERSION = '1.24.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -2764,20 +2764,6 @@ async function init() {
     console.error(e);
     return;
   }
-  // 화면을 다 덮는 창(크게 보기·전체 화면 시트·책 화면 끝까지 올림)이 떠 있으면 뒤의 3D 책장은 잠깐 숨김
-  // → 폰이 겹쳐 그리는 일이 줄어 관계도 애니메이션이 더 매끄러움
-  const syncShelf = () => {
-    const cover = !!document.querySelector('#sheetRoot .sheet.full, #sheetRoot .sheet.expanded') || $('#bookPanel').classList.contains('expanded');
-    const cv = $('#stage canvas');
-    if (!cv) return;
-    const hide = cover;
-    if ((cv.style.visibility === 'hidden') !== hide) {
-      cv.style.visibility = hide ? 'hidden' : '';
-      if (!hide) shelf.invalidate?.();
-    }
-  };
-  new MutationObserver(syncShelf).observe($('#sheetRoot'), { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-  new MutationObserver(syncShelf).observe($('#bookPanel'), { attributes: true, attributeFilter: ['class'] });
   for (const b of (await db.all('books')).filter((x) => x.chapter)) {
     await migrateChapters(b, await db.byBook('people', b.id), await db.byBook('relations', b.id));
   }
