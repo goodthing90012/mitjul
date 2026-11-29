@@ -192,6 +192,17 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     return best || big;
   }
   let near = null; // 강조 중 이어진 인물
+  // 흐림·강조 테두리는 한 번에 바꾸지 않고 움직임과 함께 서서히 (이전 값 → 새 값)
+  let dimMix = 1; let dimFrom = new Map(); let ringFrom = null;
+  const nodeTarget = (n) => (!focus || near?.has(n.p.id) ? 1 : 0.22);
+  const edgeTarget = (e) => (!focus || e.from === focus || e.to === focus ? 1 : 0.1);
+  const mixA = (key, target) => { if (dimMix >= 1) return target; const f = dimFrom.has(key) ? dimFrom.get(key) : target; return f + (target - f) * dimMix; };
+  const snapDim = () => { // 바꾸기 직전 지금 보이는 흐림 정도를 기억
+    const m = new Map();
+    for (const n of nodes.values()) m.set(n, mixA(n, nodeTarget(n)));
+    for (const e of edges) m.set(e, mixA(e, edgeTarget(e)));
+    dimFrom = m; ringFrom = focus; dimMix = 0;
+  };
   // 움직임 측정(설정에서 켰을 때): 움직이는 동안 장면 간격을 모아서, 멈추면 왼쪽 위에 표시
   const meterOn = (() => { try { return localStorage.getItem('fpsMeter') === '1'; } catch { return false; } })();
   let meterEl = null; let frames = [];
@@ -230,14 +241,14 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     ctx.lineCap = 'butt';
     const groups = new Map();
     for (const e of edges) {
-      const on = !focus || e.from === focus || e.to === focus;
-      const key = e._gk + (on ? '1' : '0');
+      const al = Math.round(mixA(e, edgeTarget(e)) * 20) / 20; // 흐림 정도도 묶음 기준 (20단계)
+      const key = e._gk + al;
       let g = groups.get(key);
-      if (!g) groups.set(key, (g = { e, on, list: [] }));
+      if (!g) groups.set(key, (g = { e, al, list: [] }));
       g.list.push(e);
     }
-    for (const { e: e0, on, list } of groups.values()) {
-      ctx.globalAlpha = on ? 1 : 0.1;
+    for (const { e: e0, al, list } of groups.values()) {
+      ctx.globalAlpha = al;
       ctx.strokeStyle = e0._k.color; ctx.lineWidth = e0._wid;
       ctx.setLineDash(e0._dash);
       ctx.beginPath();
@@ -249,10 +260,12 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     for (const n of nodes.values()) {
       const s = n._sprs && pick(n._sprs, need);
       if (!s) continue;
-      ctx.globalAlpha = !focus || near?.has(n.p.id) ? 1 : 0.22;
+      ctx.globalAlpha = mixA(n, nodeTarget(n));
       ctx.drawImage(s.c, n.x + s.x0, n.y + s.y0, s.w, s.h);
-      if (n.p.id === focus || n === temp?.from) {
-        ctx.globalAlpha = 1;
+      // 강조 테두리: 새로 고른 인물은 서서히 나타나고, 풀린 인물은 서서히 사라짐
+      const ringA = n === temp?.from ? 1 : n.p.id === focus ? (ringFrom === focus ? 1 : dimMix) : n.p.id === ringFrom && dimMix < 1 ? 1 - dimMix : 0;
+      if (ringA > 0) {
+        ctx.globalAlpha = ringA;
         ctx.beginPath(); ctx.arc(n.x, n.y, NODE_R, 0, Math.PI * 2);
         ctx.lineWidth = n === temp?.from ? 5 : 4; ctx.strokeStyle = n === temp?.from ? '#c8553d' : '#2b2622'; ctx.stroke();
       }
@@ -292,9 +305,9 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     cancelAnimationFrame(fadeAnim);
     const t0 = performance.now();
     const step = (now) => {
-      labelFade = Math.min(1, (now - t0) / 200);
+      const q = Math.min(1, (now - t0) / 260); labelFade = 1 - (1 - q) * (1 - q) * (1 - q); // 살며시 나타남
       render();
-      if (labelFade < 1) fadeAnim = requestAnimationFrame(step);
+      if (q < 1) fadeAnim = requestAnimationFrame(step);
     };
     fadeAnim = requestAnimationFrame(step);
   }
@@ -323,6 +336,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     });
     nodes = next;
     if (focus) { focus = null; saved = null; near = null; }
+    dimMix = 1; ringFrom = null;
     const byPair = new Map();
     relations
       .filter((r) => (r.page || 0) <= page && nodes.has(r.from) && nodes.has(r.to))
@@ -395,7 +409,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     const from = new Map([...nodes.values()].map((n) => [n, { x: n.x, y: n.y }]));
     const v0 = { ...view };
     if (viewTo) bakeAll(viewTo.k); // 목표 배율 이름표는 쉬는 틈에 미리
-    labelFade = 0;
+    const lf0 = labelFade; // 관계 이름은 처음 잠깐 동안 서서히 사라짐 (뚝 끊기지 않게)
     let t0 = 0;
     const finish = (skip) => {
       cancelAnimationFrame(tween); tween = 0; finishTween = null;
@@ -403,6 +417,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
         for (const [n, t] of targets) { n.x = t.x; n.y = t.y; }
         if (viewTo) view = { ...viewTo };
       }
+      dimMix = 1; ringFrom = null;
       placeLabels();
       settled();
       done?.();
@@ -415,6 +430,8 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
       if (!t0) t0 = now;
       const p = Math.min(1, (now - t0) / dur);
       const e = ease(p);
+      labelFade = lf0 * Math.max(0, 1 - (now - t0) / 140);
+      if (dimMix < 1) { const q = Math.min(1, (now - t0) / (dur * 0.45)); dimMix = 1 - (1 - q) * (1 - q); } // 흐림은 움직임 앞부분에 걸쳐 서서히
       for (const [n, t] of targets) { const f = from.get(n); n.x = f.x + (t.x - f.x) * e; n.y = f.y + (t.y - f.y) * e; }
       if (viewTo) {
         const k = v0.k * Math.pow(viewTo.k / v0.k, e);
@@ -430,6 +447,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   function setFocus(id) {
     if (id === focus) return;
     stopInertia();
+    snapDim();
     if (!id) {
       focus = null; near = null;
       if (saved) {
@@ -437,7 +455,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
         saved = null;
         autoFit = true;
         animateTo(back, 900, fitTargetFor(back, null));
-      } else { placeLabels(); render(); }
+      } else { dimMix = 1; ringFrom = null; placeLabels(); render(); }
       return;
     }
     if (!saved) saved = new Map([...nodes.values()].map((n) => [n, { x: n.x, y: n.y }]));
