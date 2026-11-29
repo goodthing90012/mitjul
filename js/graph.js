@@ -212,23 +212,21 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     meterEl.textContent = '움직이면 측정돼요';
     canvas.parentElement.append(meterEl);
   }
-  const meterTick = () => {
-    if (!meterEl) return;
-    const now = performance.now();
-    if (frames.length && now - frames[frames.length - 1] > 300) frames = []; // 새 움직임
-    frames.push(now);
-  };
+  // 애니메이션 하나 단위로 잼: 시작 지연(누르고 첫 장면까지) / 움직이는 동안 장면 간격 / 끝 정리 시간
+  let meterStart = 0; let meterEnd = 0;
+  const meterBegin = () => { if (meterEl) { frames = []; meterStart = performance.now(); } };
+  const meterTick = (now) => { if (meterEl && meterStart) frames.push(now ?? performance.now()); };
   const meterShow = () => {
     if (!meterEl || frames.length < 5) return;
     let worst = 0;
     for (let i = 1; i < frames.length; i++) worst = Math.max(worst, frames[i] - frames[i - 1]);
     const fps = ((frames.length - 1) / (frames[frames.length - 1] - frames[0])) * 1000;
-    meterEl.textContent = `${Math.round(fps)}장면/초 · 가장 긴 멈춤 ${Math.round(worst)}ms`;
-    meterEl.classList.toggle('bad', fps < 45 || worst > 50);
-    frames = [];
+    const startLag = frames[0] - meterStart;
+    meterEl.textContent = `${Math.round(fps)}장면/초 · 움직임 중 최대 ${Math.round(worst)}ms · 시작 ${Math.round(startLag)}ms · 끝 ${Math.round(meterEnd)}ms`;
+    meterEl.classList.toggle('bad', fps < 50 || worst > 40 || startLag > 50 || meterEnd > 40);
+    frames = []; meterStart = 0;
   };
   function render() {
-    meterTick();
     // (크기 재기는 매 프레임 하지 않음: 화면 배치를 다시 계산하게 만들어서 끊김의 원인. 크기 변화는 ResizeObserver가 알려줌)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -300,7 +298,6 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   // 멈춘 뒤: 필요하면 지금 배율로 다시 굽고, 관계 이름을 살며시 보이기
   let fadeAnim = 0;
   function settled() {
-    meterShow();
     bakeAll();
     cancelAnimationFrame(fadeAnim);
     const t0 = performance.now();
@@ -404,6 +401,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   let finishTween = null;
   function animateTo(targets, dur, viewTo, done) {
     finishTween?.(true);
+    if (!meterStart) meterBegin();
     cancelAnimationFrame(fitAnim); fitAnim = 0;
     cancelAnimationFrame(fadeAnim);
     const from = new Map([...nodes.values()].map((n) => [n, { x: n.x, y: n.y }]));
@@ -418,9 +416,12 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
         if (viewTo) view = { ...viewTo };
       }
       dimMix = 1; ringFrom = null;
+      const tEnd = performance.now();
       placeLabels();
       settled();
       done?.();
+      meterEnd = performance.now() - tEnd;
+      meterShow();
     };
     finishTween = finish;
     const { w, h } = size();
@@ -439,6 +440,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
         view = { k, x: w / 2 - cx * k, y: h / 2 - cy * k };
       }
       render();
+      meterTick();
       if (p < 1) tween = requestAnimationFrame(step);
       else finish(false);
     };
@@ -446,6 +448,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   }
   function setFocus(id) {
     if (id === focus) return;
+    meterBegin();
     stopInertia();
     snapDim();
     if (!id) {
