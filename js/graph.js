@@ -72,7 +72,8 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   let view = { k: 1, x: 0, y: 0 };
   let K = 120;
   const NODE_R = 20;
-  const ctx = canvas.getContext('2d');
+  const ctx = canvas.getContext('2d', { alpha: false }); // 불투명 캔버스: 화면에 얹는 비용이 적음
+  const BG = '#fffaf0';
   const font = (getComputedStyle(canvas).fontFamily || 'sans-serif');
   const mctx = document.createElement('canvas').getContext('2d'); // 글자 폭 재기용
   const measure = (text, px, weight) => { mctx.font = `${weight} ${px}px ${font}`; return mctx.measureText(text).width; };
@@ -89,7 +90,9 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   resize();
   const ro = new ResizeObserver(() => { if (resize()) requestRender(); });
   ro.observe(canvas);
-  const rect = () => canvas.getBoundingClientRect();
+  // 위치 재기도 화면 배치 계산을 일으키니, 손가락을 대고 있는 동안엔 처음 잰 값을 씀
+  let rectCache = null;
+  const rect = () => rectCache || canvas.getBoundingClientRect();
   const toLocal = (e) => { const r = rect(); return { x: (e.clientX - r.left - view.x) / view.k, y: (e.clientY - r.top - view.y) / view.k }; };
 
   /* ---- 그리기 ---- */
@@ -190,21 +193,31 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   }
   let near = null; // 강조 중 이어진 인물
   function render() {
-    resize();
+    // (크기 재기는 매 프레임 하지 않음: 화면 배치를 다시 계산하게 만들어서 끊김의 원인. 크기 변화는 ResizeObserver가 알려줌)
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.setTransform(dpr * view.k, 0, 0, dpr * view.k, dpr * view.x, dpr * view.y);
     ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'medium';
     const need = view.k * dpr;
     if (!tween && !pts.size && !baked.has(lvl(need))) bakeAll(); // 확대했으면 쉬는 틈에 그 배율로
     // 선
+    // 같은 모양(색·굵기·점선·흐림)끼리 묶어서 한 번에 그림
     ctx.lineCap = 'butt';
+    const groups = new Map();
     for (const e of edges) {
-      const a = nodes.get(e.from); const b = nodes.get(e.to);
-      ctx.globalAlpha = !focus || e.from === focus || e.to === focus ? 1 : 0.1;
-      ctx.strokeStyle = e._k.color; ctx.lineWidth = e._wid;
-      ctx.setLineDash(e._dash);
-      ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
+      const on = !focus || e.from === focus || e.to === focus;
+      const key = e._gk + (on ? '1' : '0');
+      let g = groups.get(key);
+      if (!g) groups.set(key, (g = { e, on, list: [] }));
+      g.list.push(e);
+    }
+    for (const { e: e0, on, list } of groups.values()) {
+      ctx.globalAlpha = on ? 1 : 0.1;
+      ctx.strokeStyle = e0._k.color; ctx.lineWidth = e0._wid;
+      ctx.setLineDash(e0._dash);
+      ctx.beginPath();
+      for (const e of list) { const a = nodes.get(e.from); const b = nodes.get(e.to); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); }
+      ctx.stroke();
     }
     ctx.setLineDash([]);
     // 인물
@@ -322,6 +335,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
       e._k = e.spoiler ? SPOILER_KIND : REL_KINDS[e.kind] || REL_KINDS.etc;
       e._wid = !e.spoiler && (e.kind === 'family' || e.kind === 'love') ? 2.6 : 1.8;
       e._dash = e._k.dash ? e._k.dash.split(' ').map(Number) : [];
+      e._gk = `${e._k.color}|${e._wid}|${e._k.dash}|`;
       if (e.spoiler) e.label = '🙈 ?';
       e._lg = !!e.label;
       if (e._lg) {
@@ -555,6 +569,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   const endView = () => { if (userMoved) { userMoved = false; settled(); } };
 
   canvas.addEventListener('pointerdown', (e) => {
+    if (!pts.size) rectCache = canvas.getBoundingClientRect();
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
     canvas.setPointerCapture(e.pointerId);
     if (pts.size === 1) {
@@ -607,6 +622,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   const up = (e, cancel) => {
     if (!pts.has(e.pointerId)) return;
     pts.delete(e.pointerId);
+    if (!pts.size) rectCache = null;
     if (drag && drag.id === e.pointerId) { nodeUp(cancel); return; }
     if (zoomable) {
       if (pts.size === 1 && pinch) {
