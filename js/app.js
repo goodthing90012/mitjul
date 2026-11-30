@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.24.7';
+const APP_VERSION = '1.24.8';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -816,18 +816,36 @@ function findPeople(query, page) {
   if (!q) return [];
   const { people } = state.current;
   const out = [];
+  // 점수가 낮을수록 위로: 이름이 친 글자로 시작 0 · 애칭·호칭이 시작 1 · 이름 안에 포함 2 · 애칭 안에 포함 3 · 가문 4 · 비슷한 이름 5
+  const starts = (x) => x.startsWith(q) || x.split(' ').some((t) => t.startsWith(q));
   for (const p of people) {
     if ((p.firstPage || 0) > page) continue;
-    const names = [{ name: p.name, kind: '대표 이름' }, ...visibleAliases(p, page)];
-    if (p.family) names.push({ name: p.family, kind: '가문' });
-    if (marriedVisible(p, page)) names.push({ name: p.marriedFamily, kind: '결혼 후 가문' });
-    const hit = names.find((n) => normalizeName(n.name).includes(q) || q.includes(normalizeName(n.name)) && normalizeName(n.name).length >= 2);
-    if (hit) { out.push({ p, hit }); continue; }
-    const near = names.find((n) => n.kind !== '가문' && n.kind !== '결혼 후 가문' && similar(q, n.name));
-    if (near) out.push({ p, hit: { ...near, similar: true } });
+    let best = null;
+    const consider = (hit, score) => { if (!best || score < best.score) best = { hit, score }; };
+    const nm = normalizeName(p.name);
+    if (starts(nm)) consider({ name: p.name, kind: '대표 이름' }, 0);
+    else if (nm.includes(q)) consider({ name: p.name, kind: '대표 이름' }, 2);
+    for (const a of visibleAliases(p, page)) {
+      const x = normalizeName(a.name);
+      if (starts(x)) consider(a, 1);
+      else if (x.includes(q) || (q.includes(x) && x.length >= 2)) consider(a, 3);
+    }
+    // 가문은 두 글자 이상 쳤을 때만, 끝의 '가'는 빼고 (‘가’ 한 글자에 모든 가문이 걸리지 않게)
+    if (q.length >= 2) {
+      const fams = [[p.family, '가문'], ...(marriedVisible(p, page) ? [[p.marriedFamily, '결혼 후 가문']] : [])];
+      for (const [f, kind] of fams) {
+        if (!f) continue;
+        const fx = normalizeName(f).replace(/가$/, '');
+        if (fx && (fx.includes(q.replace(/가$/, '')) || q.replace(/가$/, '').includes(fx))) consider({ name: f, kind }, 4);
+      }
+    }
+    if (!best) {
+      const near = [{ name: p.name, kind: '대표 이름' }, ...visibleAliases(p, page)].find((n) => similar(q, n.name));
+      if (near) consider({ ...near, similar: true }, 5);
+    }
+    if (best) out.push({ p, hit: best.hit, score: best.score });
   }
-  // 정확히 맞는 것 먼저, 비슷한 이름은 뒤에
-  return out.sort((a, b) => !!a.hit.similar - !!b.hit.similar);
+  return out.sort((a, b) => a.score - b.score || (a.p.order ?? 1e9) - (b.p.order ?? 1e9));
 }
 
 function personCard(p, page, hit, checked) {
