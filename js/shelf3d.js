@@ -300,9 +300,21 @@ export class Shelf {
       this.dirty = true;
     }
     if (this.dirty) {
+      this._loadNearCovers();
       this._applyCam();
       this.renderer.render(this.scene, this.camera);
       this.dirty = false;
+    }
+  }
+  // 옆으로 긴 책장: 보이는 폭 + 양옆 조금 미리 안에 있는 책만 표지를 불러옴
+  _loadNearCovers() {
+    const visH = 2 * this.cam.dist * this._tan();
+    const visW = visH * this.camera.aspect;
+    const reachX = visW / 2 + 2.5; const reachY = visH / 2 + ROW_H;
+    for (const g of this.groups.values()) {
+      const f = g.userData.loadCover;
+      const p = g.userData.home?.pos;
+      if (f && p && Math.abs(p.x - this.cam.x) < reachX && Math.abs(p.y - this.cam.y) < reachY) { g.userData.loadCover = null; f(); }
     }
   }
   tween(dur, fn, ease = easeInOut) {
@@ -573,7 +585,8 @@ export class Shelf {
     });
 
     // 표지 사진: 앞표지에 붙이고, 책등·표지 색은 사진의 대표 색으로 (사진을 못 읽으면 기본 색 그대로)
-    if (b.cover) {
+    // 화면 근처에 왔을 때 불러옴 (책이 많아도 처음 열 때 무겁지 않게) — _loadNearCovers 참고
+    if (b.cover) g.userData.loadCover = () => {
       loadCover(b.cover).then((cv) => {
         if (!cv || !g.parent) return;
         const tex = new THREE.Texture(cv.img);
@@ -590,7 +603,7 @@ export class Shelf {
         assignedColors.set(b.id, cv.color);
         this.dirty = true;
       });
-    }
+    };
     return g;
   }
 
