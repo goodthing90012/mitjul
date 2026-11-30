@@ -32,7 +32,19 @@ export function bookColor(seed) {
 // 표지 사진: 한 번 받은 그림과 뽑은 색은 기억 (책장을 다시 그려도 깜빡이지 않게)
 const coverCache = new Map(); // url → Promise<{ img, color } | null>
 // 카카오·구글 표지 서버는 다른 사이트(앱)가 그림을 3D로 읽는 걸 막아 둬서, 막히면 이미지 중계 서버(weserv)를 거쳐 다시 받음
-const viaProxy = (url) => `https://images.weserv.nl/?url=${encodeURIComponent(url.replace(/^https?:\/\//, ''))}&w=480&output=jpg`;
+const viaProxy = (url) => `https://images.weserv.nl/?url=${encodeURIComponent(url.replace(/^https?:\/\//, ''))}&w=900&output=jpg&q=88`;
+// 더 큰 원본 표지 주소: 카카오 썸네일은 주소 안의 fname이 원본, 구글은 크기 지정(fife), 오픈라이브러리는 -L
+export function hiResCover(url) {
+  try {
+    if (/kakaocdn\.net\/thumb\//.test(url)) {
+      const f = new URL(url).searchParams.get('fname');
+      if (f) return f.replace(/^http:/, 'https:');
+    }
+    if (/books\.google\./.test(url) || /googleusercontent/.test(url)) return url.replace(/&zoom=\d/, '&zoom=1').replace(/&fife=[^&]*/, '') + '&fife=w800-h1200';
+    if (/covers\.openlibrary\.org/.test(url)) return url.replace(/-[SM]\.jpg/, '-L.jpg');
+  } catch {}
+  return url;
+}
 function tryImg(src) {
   return new Promise((res) => {
     const img = new Image();
@@ -44,7 +56,12 @@ function tryImg(src) {
 }
 function loadCover(url) {
   if (!coverCache.has(url)) {
-    coverCache.set(url, (async () => (url.startsWith('data:') || url.startsWith('/') ? null : await tryImg(viaProxy(url))) || (await tryImg(url)))());
+    coverCache.set(url, (async () => {
+      if (url.startsWith('data:') || url.startsWith('/')) return tryImg(url);
+      const hi = hiResCover(url);
+      // 큰 원본 → (안 되면) 원래 썸네일, 둘 다 중계 서버 거쳐서 → 마지막으로 직접
+      return (hi !== url && (await tryImg(viaProxy(hi)))) || (await tryImg(viaProxy(url))) || (await tryImg(url));
+    })());
   }
   return coverCache.get(url);
 }
@@ -555,7 +572,7 @@ export class Shelf {
         if (!cv || !g.parent) return;
         const tex = new THREE.Texture(cv.img);
         tex.colorSpace = THREE.SRGBColorSpace;
-        tex.anisotropy = 4;
+        tex.anisotropy = Math.min(16, this.renderer.capabilities.getMaxAnisotropy()); // 비스듬히 봐도 선명하게
         tex.needsUpdate = true;
         outerMat.map?.dispose();
         outerMat.map = tex;

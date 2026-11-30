@@ -4,10 +4,10 @@ import { lookupISBN, searchTitle, cleanISBN, isISBN13, getKakaoKey } from './boo
 import { startScan, decodeImageFile } from './scanner.js';
 import { fileToCanvas, recognizeAuto, rotateCanvas, cropCanvas, findPageNumber, fitForOcr, joinWords, WORD_END } from './ocr.js';
 import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marriedVisible } from './graph.js';
-import { Shelf, bookColor, colorOf } from './shelf3d.js';
+import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.24.8';
+const APP_VERSION = '1.25.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -672,7 +672,7 @@ function renderPanel() {
   const { book, quotes, people } = state.current;
   const pages = bookPages(book, quotes);
   const cover = book.cover
-    ? `<img class="bp-cover" src="${esc(book.cover)}" alt="" referrerpolicy="no-referrer">`
+    ? `<img class="bp-cover" src="${esc(hiResCover(book.cover))}" data-low="${esc(book.cover)}" onerror="if(this.dataset.low&&this.src!==this.dataset.low){this.src=this.dataset.low}" alt="" referrerpolicy="no-referrer">`
     : `<div class="bp-cover ph" style="background:${colorOf(book.id) || bookColor(book.id + book.title)}">${esc([...book.title][0] || '')}</div>`;
   const dots = quotes.map((q) => `<button class="pb-dot" data-q="${q.id}" style="left:${Math.min(100, ((q.page || 0) / pages) * 100)}%" title="p.${q.page}"></button>`).join('');
   $('#bookPanel').innerHTML = `
