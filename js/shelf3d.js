@@ -618,6 +618,7 @@ export class Shelf {
       if (!cv) continue;
       mat.map?.dispose();
       mat.map = canvasTex(cv);
+      mat.color.set('#ffffff'); // 페이지 그림 색을 그대로 (베이지로 물들면 글씨가 흐려 보임)
       mat.color.set('#ffffff');
       mat.needsUpdate = true;
     }

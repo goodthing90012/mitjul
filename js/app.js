@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.25.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -514,19 +514,19 @@ function leftPageCanvas() {
   const { book, quotes, people } = state.current;
   const [c, x] = mkCanvas(512, 760);
   paper(x, 512, 760, false);
-  x.fillStyle = '#2b2622';
+  x.fillStyle = '#1a1612';
   x.font = '700 40px "Gowun Batang", serif';
   const lines = wrap(x, book.title, 400).slice(0, 4);
   lines.forEach((l, i) => x.fillText(l, 50, 120 + i * 54));
   let y = 120 + lines.length * 54;
   x.fillStyle = 'rgba(242,201,76,.75)'; x.fillRect(50, y - 30, 200, 12);
-  x.fillStyle = '#6b5f55'; x.font = '500 24px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '500 24px Pretendard, sans-serif';
   x.fillText((book.authors || []).join(', ').slice(0, 26), 50, y + 30);
   y += 110;
-  x.fillStyle = '#2b2622'; x.font = '700 30px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '700 30px Pretendard, sans-serif';
   x.fillText(`밑줄 ${quotes.length}개`, 50, y);
   x.fillText(`인물 ${people.length}명`, 50, y + 48);
-  x.fillStyle = '#6b5f55'; x.font = '500 24px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '500 24px Pretendard, sans-serif';
   x.fillText(`${STATUS[book.status || 'reading']}${book.pages ? ` · ${book.pages}쪽` : ''}`, 50, y + 96);
   // 미니 페이지 막대
   const pages = bookPages(book, quotes);
@@ -534,7 +534,7 @@ function leftPageCanvas() {
   x.fillStyle = 'rgba(43,38,34,.15)'; x.fillRect(50, by, 400, 6);
   x.fillStyle = '#c8553d';
   for (const q of quotes) { x.beginPath(); x.arc(50 + Math.min(1, (q.page || 0) / pages) * 400, by + 3, 8, 0, Math.PI * 2); x.fill(); }
-  x.fillStyle = '#a2968a'; x.font = '500 20px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '500 20px Pretendard, sans-serif';
   x.fillText('1', 46, by + 40); x.textAlign = 'right'; x.fillText(String(pages), 454, by + 40);
   x.textAlign = 'left'; x.fillText('밑줄서재', 50, 730);
   return c;
@@ -549,10 +549,10 @@ function rightPageCanvas() {
   const { quotes } = state.current;
   const [c, x] = mkCanvas(512, 760);
   paper(x, 512, 760, true);
-  x.fillStyle = '#a2968a'; x.font = '600 22px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '600 22px Pretendard, sans-serif';
   x.fillText('밑줄 그은 문장', 70, 70);
   if (!quotes.length) {
-    x.fillStyle = '#6b5f55'; x.font = '400 28px "Gowun Batang", serif';
+    x.fillStyle = '#1a1612'; x.font = '400 28px "Gowun Batang", serif';
     x.fillText('아직 밑줄이 없어요.', 70, 340);
     x.fillText('아래에서 첫 밑줄을', 70, 390);
     x.fillText('그어보세요.', 70, 440);
@@ -581,7 +581,7 @@ function rightPageCanvas() {
     lines.forEach((l) => {
       const w = x.measureText(l).width;
       if (!q.draft) { x.fillStyle = 'rgba(242,201,76,.55)'; x.fillRect(68, y - 12, w + 4, 14); }
-      x.fillStyle = q.draft ? '#8a7e72' : '#2b2622'; x.fillText(l, 70, y);
+      x.fillStyle = '#1a1612'; x.fillText(l, 70, y);
       y += 40;
     });
     y += 24 - (lines.length ? 0 : 16);
