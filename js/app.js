@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.26.1';
+const APP_VERSION = '1.26.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -663,7 +663,20 @@ function flashQuote(q) {
   if (!q || state.tab !== 'quotes') return;
   const el = document.querySelector(`#bookPanel .q[data-id="${q.id}"]`);
   if (!el) return;
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // 목록 맨 위(위에 붙는 탭 바로 아래)가 그 펼침의 첫 밑줄이 되게 스크롤 → 책 페이지 맨 위 밑줄과 목록 맨 위가 일치
+  // 탭이 위에 붙기 전·후로 위치가 달라지니, 스크롤이 끝나면 한 번 더 재서 맞춤
+  const panel = $('#bookPanel');
+  const align = (smooth) => {
+    const pr = panel.getBoundingClientRect();
+    const tabs = panel.querySelector('.tabs');
+    const tr = tabs?.getBoundingClientRect();
+    const stuck = tr && tr.top <= pr.top + 40;
+    const headBottom = stuck ? tr.bottom : pr.top + (tabs ? tabs.offsetHeight : 0) + 40;
+    const delta = el.getBoundingClientRect().top - headBottom - 8;
+    if (Math.abs(delta) > 3) panel.scrollTo({ top: Math.max(0, panel.scrollTop + delta), behavior: smooth ? 'smooth' : 'auto' });
+    return Math.abs(delta) > 3;
+  };
+  if (align(true)) setTimeout(() => align(true), 450);
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   el.addEventListener('animationend', () => el.classList.remove('flash'), { once: true });
 }
@@ -725,7 +738,19 @@ function closeBookUI() {
 function focusQuote(qid) {
   const el = $(`.q[data-id="${qid}"]`);
   if (!el) return;
-  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  // 목록 맨 위(위에 붙어 있는 탭 바로 아래)가 그 펼침의 첫 밑줄이 되게 스크롤 → 책 페이지 맨 위 밑줄과 목록 맨 위가 일치
+  const panel = $('#bookPanel');
+  const pr = panel.getBoundingClientRect();
+  let headBottom = pr.top;
+  for (const h of panel.querySelectorAll('.tabs, .drag-zone')) {
+    const r = h.getBoundingClientRect();
+    if (r.height && r.top <= pr.top + 60) headBottom = Math.max(headBottom, r.bottom);
+  }
+  // 탭이 아직 위에 붙지 않았으면 붙었을 때의 높이만큼 감안
+  const tabs = panel.querySelector('.tabs');
+  if (tabs && headBottom === pr.top) headBottom = pr.top + tabs.offsetHeight + 12;
+  const delta = el.getBoundingClientRect().top - headBottom - 8;
+  panel.scrollTo({ top: Math.max(0, panel.scrollTop + delta), behavior: 'smooth' });
   el.classList.add('flash');
   setTimeout(() => el.classList.remove('flash'), 1500);
 }
