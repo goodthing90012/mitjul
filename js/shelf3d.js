@@ -652,29 +652,30 @@ export class Shelf {
       innerMat.map = null; setMap(innerMat, left);
       setMap(leafFront, right);
     }
+    const under = canvasTex(dir > 0 ? left : right); // 밑장에 쓸 그림은 미리 그래픽 칩에 올려 둠 (바꾸는 순간 멈칫 방지)
+    this.renderer.initTexture?.(under);
+    const swapUnder = () => { const m = dir > 0 ? innerMat : rightMat; m.map?.dispose(); m.map = under; m.color.set('#ffffff'); m.needsUpdate = true; };
+    // 종이 축 = 앞표지 경첩과 같은 자리. 표지 안쪽 면과 오른쪽 페이지 면이 이 축에서 같은 평면(x = -c)이라,
+    // 넘어가는 동안 종이를 그 평면의 '페이지 쪽'에서 '표지 쪽'으로 살짝 옮기면 정확히 왼쪽 페이지 위에 내려앉음
     const hinge = new THREE.Group();
-    hinge.position.set((t - 2 * c) / 2 + 0.003, 0, -0.02 + bodyD / 2);
-    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.004, h - 0.07, bodyD - 0.01),
+    hinge.position.set(t / 2, 0, d / 2);
+    const LZ = d - 0.04; // 페이지 길이 (경첩 쪽 0.04 띄움)
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.002, h - 0.07, LZ),
       [leafFront, leafBack, this.mats.page, this.mats.page, this.mats.page, this.mats.page]);
-    leaf.position.set(0.002, 0, -(bodyD - 0.01) / 2);
+    leaf.position.set(-c + 0.003, 0, -0.04 - LZ / 2);
     leaf.castShadow = true;
     hinge.add(leaf);
     g.add(hinge);
     const a0 = dir > 0 ? 0 : ANG; const a1 = dir > 0 ? ANG : 0;
+    const x0 = dir > 0 ? -c + 0.003 : -c - 0.003; const x1 = dir > 0 ? -c - 0.003 : -c + 0.003;
     hinge.rotation.y = a0;
-    // 살짝 들렸다가 넘어가는 느낌: 각도는 부드러운 곡선, 중간에 바깥쪽으로 살짝 떠오름
-    // 종이가 반을 넘어가면(세워진 뒤) 그 밑의 페이지를 미리 새 내용으로 바꿔 둠
-    // → 내려앉는 종이와 밑장이 같은 내용이라, 끝에 옛 페이지(첫 장의 책 정보 등)가 번쩍 보이지 않음
-    const under = canvasTex(dir > 0 ? left : right); // 밑장에 쓸 그림은 미리 그래픽 칩에 올려 둠 (바꾸는 순간 멈칫 방지)
-    this.renderer.initTexture?.(under);
-    const swapUnder = () => { const m = dir > 0 ? innerMat : rightMat; m.map?.dispose(); m.map = under; m.color.set('#ffffff'); m.needsUpdate = true; };
-    let swapped = false;
-    await this.tween(520, (p) => {
+    leaf.position.x = x0;
+    // 각도는 부드러운 곡선, 중간에 살짝 들림. 밑장은 종이가 완전히 덮은 뒤에 바꿈 (안 보임)
+    await this.tween(560, (p) => {
       hinge.rotation.y = a0 + (a1 - a0) * p;
-      hinge.position.x = (t - 2 * c) / 2 + 0.003 + Math.sin(p * Math.PI) * 0.06;
-      if (!swapped && p >= 0.5) { swapped = true; swapUnder(); }
+      leaf.position.x = x0 + (x1 - x0) * p + Math.sin(p * Math.PI) * 0.05;
     }, (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2));
-    if (!swapped) swapUnder();
+    swapUnder();
     g.remove(hinge);
     leaf.geometry.dispose();
     for (const m of [leafFront, leafBack]) { m.map?.dispose(); m.dispose(); }
