@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.25.2';
+const APP_VERSION = '1.25.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -520,13 +520,13 @@ function leftPageCanvas() {
   lines.forEach((l, i) => x.fillText(l, 50, 120 + i * 54));
   let y = 120 + lines.length * 54;
   x.fillStyle = 'rgba(242,201,76,.75)'; x.fillRect(50, y - 30, 200, 12);
-  x.fillStyle = '#1a1612'; x.font = '500 24px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '600 24px Pretendard, sans-serif';
   x.fillText((book.authors || []).join(', ').slice(0, 26), 50, y + 30);
   y += 110;
   x.fillStyle = '#1a1612'; x.font = '700 30px Pretendard, sans-serif';
   x.fillText(`밑줄 ${quotes.length}개`, 50, y);
   x.fillText(`인물 ${people.length}명`, 50, y + 48);
-  x.fillStyle = '#1a1612'; x.font = '500 24px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '600 24px Pretendard, sans-serif';
   x.fillText(`${STATUS[book.status || 'reading']}${book.pages ? ` · ${book.pages}쪽` : ''}`, 50, y + 96);
   // 미니 페이지 막대
   const pages = bookPages(book, quotes);
@@ -534,7 +534,7 @@ function leftPageCanvas() {
   x.fillStyle = 'rgba(43,38,34,.15)'; x.fillRect(50, by, 400, 6);
   x.fillStyle = '#c8553d';
   for (const q of quotes) { x.beginPath(); x.arc(50 + Math.min(1, (q.page || 0) / pages) * 400, by + 3, 8, 0, Math.PI * 2); x.fill(); }
-  x.fillStyle = '#1a1612'; x.font = '500 20px Pretendard, sans-serif';
+  x.fillStyle = '#1a1612'; x.font = '600 20px Pretendard, sans-serif';
   x.fillText('1', 46, by + 40); x.textAlign = 'right'; x.fillText(String(pages), 454, by + 40);
   x.textAlign = 'left'; x.fillText('밑줄서재', 50, 730);
   return c;
@@ -552,7 +552,7 @@ function rightPageCanvas() {
   x.fillStyle = '#1a1612'; x.font = '600 22px Pretendard, sans-serif';
   x.fillText('밑줄 그은 문장', 70, 70);
   if (!quotes.length) {
-    x.fillStyle = '#1a1612'; x.font = '400 28px "Gowun Batang", serif';
+    x.fillStyle = '#1a1612'; x.font = '700 28px "Gowun Batang", serif';
     x.fillText('아직 밑줄이 없어요.', 70, 340);
     x.fillText('아래에서 첫 밑줄을', 70, 390);
     x.fillText('그어보세요.', 70, 440);
@@ -560,7 +560,7 @@ function rightPageCanvas() {
   }
   let y = 120;
   for (const q of quotes) {
-    x.font = '400 26px "Gowun Batang", serif';
+    x.font = '700 26px "Gowun Batang", serif';
     const lines = q.text ? wrap(x, q.text + (q.draft ? '…' : ''), 380).slice(0, q.image ? 1 : 3) : [];
     const im = q.image ? cachedImg(q.image) : null;
     const imgH = q.image ? (im ? Math.min(150, (380 * im.naturalHeight) / im.naturalWidth) : 60) : 0;
@@ -577,7 +577,7 @@ function rightPageCanvas() {
       y += imgH + 10;
     }
     y += 16;
-    x.font = '400 26px "Gowun Batang", serif';
+    x.font = '700 26px "Gowun Batang", serif';
     lines.forEach((l) => {
       const w = x.measureText(l).width;
       if (!q.draft) { x.fillStyle = 'rgba(242,201,76,.55)'; x.fillRect(68, y - 12, w + 4, 14); }
@@ -590,6 +590,12 @@ function rightPageCanvas() {
 }
 function refreshPages() {
   if (state.current && shelf.openState) shelf.setPageCanvases(leftPageCanvas(), rightPageCanvas());
+}
+// 글꼴이 다 받아진 뒤 페이지를 한 번 더 그림 (먼저 열리면 대체 글꼴로 흐리게 그려지므로)
+let pageFontsReady = false;
+function ensurePageFonts() {
+  if (pageFontsReady || !document.fonts?.load) return;
+  Promise.all(['700 26px "Gowun Batang"', '600 24px Pretendard'].map((f) => document.fonts.load(f, '가나다'))).then(() => { pageFontsReady = true; refreshPages(); }).catch(() => {});
 }
 
 /* ================= 책 열기 / 패널 ================= */
@@ -611,6 +617,7 @@ async function openBook(id, focusQuoteId) {
   shelf.focusBook(id);
   shelf.topFrac = panelOff() / innerHeight;
   await shelf.openBook(id, leftPageCanvas(), rightPageCanvas());
+  ensurePageFonts();
 }
 
 function closeBookUI() {
