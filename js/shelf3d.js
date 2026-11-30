@@ -106,7 +106,7 @@ function bookDims(b) {
 function canvasTex(canvas) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
+  t.anisotropy = 16; // 기기 최대치로 자동 제한됨. 비스듬한 페이지·책등 글씨도 선명하게
   return t;
 }
 

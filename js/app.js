@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.25.0';
+const APP_VERSION = '1.25.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -485,10 +485,14 @@ function todaySheet() {
 }
 
 /* 펼친 책 안쪽 페이지 그림 */
+// 책 안쪽 페이지는 2.5배 해상도로 그림 (그리는 좌표는 그대로 512×760 기준) → 펼친 책 글씨가 선명
+const PAGE_SCALE = 2.5;
 function mkCanvas(w, h) {
   const c = document.createElement('canvas');
-  c.width = w; c.height = h;
-  return [c, c.getContext('2d')];
+  c.width = Math.round(w * PAGE_SCALE); c.height = Math.round(h * PAGE_SCALE);
+  const x = c.getContext('2d');
+  x.scale(PAGE_SCALE, PAGE_SCALE);
+  return [c, x];
 }
 function wrap(ctx, text, maxW) {
   const out = [];
