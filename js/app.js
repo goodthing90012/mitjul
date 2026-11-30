@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.27.1';
+const APP_VERSION = '1.28.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -335,6 +335,8 @@ let shelf;
 const SORTS = { manual: '내가 정한 순서', added: '꽂은 순서', title: '제목 가나다', author: '저자 가나다', recent: '최근 밑줄 그은 책' };
 const getSort = () => { try { return localStorage.getItem('shelfSort') || 'added'; } catch { return 'added'; } };
 const setSort = (v) => { try { localStorage.setItem('shelfSort', v); } catch {} };
+// 다 읽은 날: 기록된 날 → 없으면 마지막으로 밑줄 그은 날 → 없으면 책을 추가한 날
+function finishOf(b, lastQ = {}) { return b.finishedAt || lastQ[b.id] || b.createdAt || 0; }
 function sortBooks(books, lastQ = {}) {
   const mode = getSort();
   const by = {
@@ -416,7 +418,7 @@ async function reloadShelf() {
   const lastQ = {};
   for (const q of quotes) lastQ[q.bookId] = Math.max(lastQ[q.bookId] || 0, q.updatedAt || q.createdAt || 0);
   shelf.faceOut = getFaceOut();
-  shelf.setBooks(sortBooks(state.books, lastQ).map((b) => ({ ...b, quotePages: (byBook[b.id] || []).sort((a, c) => a - c) })));
+  shelf.setBooks(sortBooks(state.books, lastQ).map((b) => ({ ...b, finish: finishOf(b, lastQ), quotePages: (byBook[b.id] || []).sort((a, c) => a - c) })));
   state.shelfDirty = false;
   $('#emptyHint').hidden = state.books.length > 0;
   renderToday(quotes);
@@ -832,6 +834,7 @@ function renderPanel() {
   });
   $('#bpStatus').onchange = async (e) => {
     book.status = e.target.value;
+    if (book.status === 'done' && !book.finishedAt) book.finishedAt = Date.now(); // 다 읽은 날 기록 (책장 벽의 연도 기준)
     await db.put('books', book);
     state.shelfDirty = true;
     refreshPages();
@@ -2626,6 +2629,7 @@ function addBookSheet() {
   }
 }
 
+function ymd(t) { const d = new Date(t || Date.now()); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; }
 function editBookSheet() {
   const book = { ...state.current.book };
   const body = openSheet(`
@@ -2636,12 +2640,15 @@ function editBookSheet() {
       <label>전체 쪽수<input id="ePages" type="number" inputmode="numeric" value="${book.pages || ''}"></label>
       <label>ISBN<input id="eIsbn" value="${esc(book.isbn || '')}"></label>
     </div>
+    ${book.status === 'done' ? `<label>다 읽은 날 <small>책장에서 연도별로 꽂히는 기준이에요</small><input id="eFinish" type="date" value="${ymd(book.finishedAt || state.current.quotes.reduce((m, q) => Math.max(m, q.updatedAt || q.createdAt || 0), 0) || book.createdAt)}"></label>` : ''}
     <div class="btn-row"><button class="danger" id="eDel">책 빼기</button><button class="primary" id="eSave">저장</button></div>`);
   $('#eSave', body).onclick = async () => {
     book.title = $('#eTitle', body).value.trim() || book.title;
     book.authors = $('#eAuth', body).value.split(',').map((s) => s.trim()).filter(Boolean);
     book.pages = +$('#ePages', body).value || 0;
     book.isbn = cleanISBN($('#eIsbn', body).value);
+    const fin = $('#eFinish', body)?.value;
+    if (fin) book.finishedAt = new Date(fin + 'T12:00:00').getTime();
     await db.put('books', book);
     state.shelfDirty = true;
     await closeTop();
