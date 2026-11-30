@@ -300,9 +300,18 @@ export class Shelf {
       this.dirty = true;
     }
     if (this.dirty) {
+      this._loadNearCovers();
       this._applyCam();
       this.renderer.render(this.scene, this.camera);
       this.dirty = false;
+    }
+  }
+  _loadNearCovers() {
+    const visH = 2 * this.cam.dist * this._tan();
+    const reach = visH / 2 + ROW_H * 1.2; // 보이는 곳 + 위아래 한 칸쯤 미리
+    for (const g of this.groups.values()) {
+      const f = g.userData.loadCover;
+      if (f && Math.abs(g.userData.home.pos.y - this.cam.y) < reach) { g.userData.loadCover = null; f(); }
     }
   }
   tween(dur, fn, ease = easeInOut) {
@@ -318,6 +327,11 @@ export class Shelf {
     this.renderer.domElement.style.height = h + 'px';
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    // 화면 비율이 크게 바뀌면(가로·세로 돌림) 책장 폭을 다시 맞춤
+    if (this._books && !this.openState && this._layoutAspect && Math.abs(w / h - this._layoutAspect) > 0.15) {
+      clearTimeout(this._relayout);
+      this._relayout = setTimeout(() => this.setBooks(this._books), 150);
+    }
     this._fitCam(false);
     if (this.openState && !this.busy) this._placeOpenBook();
     this.dirty = true;
@@ -328,13 +342,15 @@ export class Shelf {
   _fitCam(reset) {
     const tan = this._tan();
     const { H } = this.cam;
-    const fit = (H / 2 + 0.45) / tan; // 위 여유 + 아래 받침대까지
+    // 처음 화면은 칸 3개 높이에 맞춤 (칸이 더 많으면 위아래로 밀어서 보기). 두 손가락으로 줄이면 전체까지
+    const viewH = Math.min(H, 3 * ROW_H + BOARD);
+    const fit = (viewH / 2 + 0.45) / tan;
     this.cam.fitDist = fit;
-    this.cam.maxDist = fit * 1.08;
+    this.cam.maxDist = Math.max(fit * 1.08, ((H / 2 + 0.45) / tan) * 1.05);
     this.cam.minDist = Math.min(fit, 4.2);
     if (reset) {
       this.cam.dist = fit;
-      this.cam.y = H / 2 - 0.15;
+      this.cam.y = H - viewH / 2 - 0.15; // 맨 위 칸부터
       this.cam.x = -9999;
     }
     this._clampCam();
@@ -446,20 +462,35 @@ export class Shelf {
   }
 
   setBooks(books) {
+    this._books = books;
     for (const g of this.groups.values()) { this.scene.remove(g); this._disposeGroup(g); }
     this.groups.clear();
     this._disposeGroup(this.caseGroup);
     this.caseGroup.clear();
 
     const gap = 0.03;
+    // 책장 폭은 고정. 한 칸이 차면 같은 종류의 칸을 아래에 하나 더 (책장이 옆이 아니라 아래로 자람)
+    // 폭 = 칸 3개 높이로 맞췄을 때 화면에 보이는 폭 (세로 폰에서도 옆이 잘리지 않게), 최대 6.5
+    const visW3 = (3 * ROW_H + BOARD + 0.9) * this.camera.aspect;
+    const W = clamp(visW3 - 0.5, 3.4, 6.5);
+    this._layoutAspect = this.camera.aspect;
+    const usable = W - 0.9;
     const rows = ROWS.map((r) => ({ ...r, books: books.filter((b) => (b.status || 'reading') === r.key) }));
-    const items = rows.map((r) => r.books.map((b) => ({ b, dims: bookDims(b) })));
-    // '읽는 중' 칸은 몇 권 안 되면 표지가 보이게 앞으로 세워 둠 (서점 진열처럼)
-    // 칸마다 '표지 보이게'를 고를 수 있음 (책장 정리에서). 자리가 모자라면(5권 이상) 책등으로
-    const faceOut = rows.map((r) => !!this.faceOut?.[r.key] && r.books.length > 0 && r.books.length <= 4);
-    const rowW = items.map((list, ri) => list.reduce((s, it) => s + (faceOut[ri] ? it.dims.d + 0.12 : it.dims.t) + gap, 0));
-    const W = Math.max(6.5, Math.max(...rowW) + 1.4);
-    const H = ROWS.length * ROW_H + BOARD;
+    const shelves = []; // { row, faceOut, items, first }
+    for (const r of rows) {
+      const faceOut = !!this.faceOut?.[r.key]; // 칸마다 '표지 보이게' (책장 정리에서)
+      const wOf = (dims) => (faceOut ? dims.d + 0.12 : dims.t) + gap;
+      let cur = { row: r, faceOut, items: [], first: true };
+      let used = 0;
+      for (const b of r.books) {
+        const dims = bookDims(b);
+        if (cur.items.length && used + wOf(dims) > usable) { shelves.push(cur); cur = { row: r, faceOut, items: [], first: false }; used = 0; }
+        cur.items.push({ b, dims }); used += wOf(dims);
+      }
+      shelves.push(cur);
+    }
+    const N = shelves.length;
+    const H = N * ROW_H + BOARD;
     const firstSetup = !this._didFit;
     this._didFit = true;
     this.cam.W = W; this.cam.H = H;
@@ -476,7 +507,7 @@ export class Shelf {
     add(new THREE.BoxGeometry(W, H, 0.06), this.mats.back, 0, H / 2, -CASE_D / 2, false);
     add(new THREE.BoxGeometry(BOARD * 1.6, H + BOARD, CASE_D), this.mats.wood, -W / 2 - BOARD * 0.8, H / 2, 0);
     add(new THREE.BoxGeometry(BOARD * 1.6, H + BOARD, CASE_D), this.mats.wood, W / 2 + BOARD * 0.8, H / 2, 0);
-    for (let i = 0; i <= ROWS.length; i++) {
+    for (let i = 0; i <= N; i++) {
       add(new THREE.BoxGeometry(W, BOARD, CASE_D), this.mats.wood, 0, i * ROW_H + BOARD / 2, 0);
     }
     // 받침대 (맨 아래 명찰이 바닥에 묻히지 않게 책장을 살짝 띄움)
@@ -486,26 +517,28 @@ export class Shelf {
     const floor = add(new THREE.PlaneGeometry(60, 30), new THREE.MeshStandardMaterial({ color: '#cbb89a', roughness: 1 }), 0, -PL, 6, false);
     floor.rotation.x = -Math.PI / 2;
 
-    rows.forEach((row, ri) => {
-      const base = (ROWS.length - 1 - ri) * ROW_H + BOARD;
-      const label = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.25, 0.3),
-        new THREE.MeshStandardMaterial({ map: canvasTex(labelCanvas(`${row.label} · ${row.books.length}`)), roughness: 0.5, metalness: 0.2 }),
-      );
-      label.position.set(-W / 2 + 0.85, base - BOARD / 2, CASE_D / 2 + 0.012);
-      this.caseGroup.add(label);
+    shelves.forEach(({ row, faceOut, items: list, first }, si) => {
+      const base = (N - 1 - si) * ROW_H + BOARD;
+      if (first) { // 명찰은 그 종류의 첫 칸에만
+        const label = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.25, 0.3),
+          new THREE.MeshStandardMaterial({ map: canvasTex(labelCanvas(`${row.label} · ${row.books.length}`)), roughness: 0.5, metalness: 0.2 }),
+        );
+        label.position.set(-W / 2 + 0.85, base - BOARD / 2, CASE_D / 2 + 0.012);
+        this.caseGroup.add(label);
+      }
 
       let x = -W / 2 + 0.45;
       let prevIdx = -1;
       let prev2Idx = -1;
-      items[ri].forEach(({ b, dims }) => {
+      list.forEach(({ b, dims }) => {
         let idx = hash(b.id) % BOOK_COLORS.length;
         while (idx === prevIdx || idx === prev2Idx) idx = (idx + 1) % BOOK_COLORS.length;
         prev2Idx = prevIdx;
         prevIdx = idx;
         assignedColors.set(b.id, BOOK_COLORS[idx]);
         const g = this._buildBook(b, dims, BOOK_COLORS[idx]);
-        if (faceOut[ri]) {
+        if (faceOut) {
           // 앞표지(+x 면)가 정면을 보게 돌리고, 뒤로 살짝 기대게
           g.rotation.set(0, -Math.PI / 2, 0);
           g.rotateZ(-0.07);
@@ -573,7 +606,8 @@ export class Shelf {
     });
 
     // 표지 사진: 앞표지에 붙이고, 책등·표지 색은 사진의 대표 색으로 (사진을 못 읽으면 기본 색 그대로)
-    if (b.cover) {
+    // 화면 근처에 왔을 때 불러옴 (책이 많아도 처음 열 때 무겁지 않게) — _loadNearCovers 참고
+    if (b.cover) g.userData.loadCover = () => {
       loadCover(b.cover).then((cv) => {
         if (!cv || !g.parent) return;
         const tex = new THREE.Texture(cv.img);
@@ -590,7 +624,7 @@ export class Shelf {
         assignedColors.set(b.id, cv.color);
         this.dirty = true;
       });
-    }
+    };
     return g;
   }
 
