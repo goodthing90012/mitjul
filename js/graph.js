@@ -274,12 +274,15 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   }
   // 멈춘 뒤: 필요하면 지금 배율로 다시 굽고, 관계 이름을 살며시 보이기
   let fadeAnim = 0;
+  // 이름표가 이미 보이는 중이면(손으로 밀기·확대 뒤) 그대로 두고, 감춰졌던 경우(강조 애니메이션 뒤)만 지금 값에서 살며시 나타냄
   function settled() {
     bakeAll();
     cancelAnimationFrame(fadeAnim);
+    if (labelFade >= 1) { render(); return; }
+    const from = labelFade;
     const t0 = performance.now();
     const step = (now) => {
-      const q = Math.min(1, (now - t0) / 260); labelFade = 1 - (1 - q) * (1 - q) * (1 - q); // 살며시 나타남
+      const q = Math.min(1, (now - t0) / 260); labelFade = from + (1 - from) * (1 - (1 - q) * (1 - q) * (1 - q));
       render();
       if (q < 1) fadeAnim = requestAnimationFrame(step);
     };
@@ -871,7 +874,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   }
 
   // 테스트·디버그용: 인물의 화면 위치
-  canvas._gdebug = () => ({ focus, view: { ...view }, nodes: [...nodes.values()].map((n) => ({ id: n.p.id, name: n.p.name, x: n.x * view.k + view.x, y: n.y * view.k + view.y })) });
+  canvas._gdebug = () => ({ focus, labelFade, view: { ...view }, nodes: [...nodes.values()].map((n) => ({ id: n.p.id, name: n.p.name, x: n.x * view.k + view.x, y: n.y * view.k + view.y })) });
   return {
     setData,
     fit: () => { if (focus) setFocus(null); else fit(true); },
