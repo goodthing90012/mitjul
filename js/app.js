@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.24.6';
+const APP_VERSION = '1.24.7';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -784,7 +784,7 @@ function soundKey(str) {
     const c = ch.charCodeAt(0) - 0xac00;
     if (c >= 0 && c < 11172) {
       const L = CHO[Math.floor(c / 588)]; const V = JUNG[Math.floor((c % 588) / 28)]; const T = JONG[c % 28];
-      out += (L === 'ㅇ' ? '' : L) + (V_SAME[V] || V) + T; // 소리 없는 ㅇ은 빼기
+      out += (L === 'ㅇ' ? '' : L) + (V === 'ㅡ' ? '' : V_SAME[V] || V) + T; // 소리 없는 ㅇ, 약한 모음 ㅡ는 빼기 (가드너=가ㄷ너, 베스=벳)
     } else if (/[a-z0-9\u3131-\u3163]/.test(ch)) out += V_SAME[ch] || ch;
   }
   return out.replace(/(.)\1+/g, '$1'); // 같은 소리 겹침은 하나로 (다아시 = 다시, 캐롤라인의 ㄹㄹ)
@@ -804,7 +804,11 @@ function similar(query, name) {
   const q = soundKey(query); const n = soundKey(name);
   if (q.length < 2 || !n) return false;
   const allow = q.length >= 10 ? 2 : q.length >= 6 ? 1 : 0; // 짧으면 소리가 같아야, 길면 한두 자모 차이까지
-  return nearDist(q, n) <= allow;
+  if (nearDist(q, n) <= allow) return true;
+  // 뼈대 비교: 약한 모음 ㅣ까지 빼고 맞춰 봄 (가디너 ↔ 가드너). 너무 짧으면 엉뚱한 게 걸려서 4자모 이상만
+  const bone = (k) => k.replace(/ㅣ/g, '').replace(/(.)\1+/g, '$1');
+  const qb = bone(q);
+  return qb.length >= 4 && bone(n).includes(qb);
 }
 
 function findPeople(query, page) {
