@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.26.3';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -374,6 +374,7 @@ async function shelfOrderSheet() {
         const fo = !!getFaceOut()[key];
         return `<div class="so-head"><h4 class="sec">${label} <small>${list.length}권</small></h4>
           <div class="seg mini-seg" data-fo="${key}"><button type="button" data-v="1" class="${fo ? 'on' : ''}">표지</button><button type="button" data-v="0" class="${fo ? '' : 'on'}">책등</button></div></div>
+          ${fo && list.length > 4 ? '<p class="hint small">5권부터는 자리가 모자라서 책등으로 꽂혀요.</p>' : ''}
           ${list.map((b, i) => `<div class="so-row" data-id="${b.id}">
           <i class="so-spine" style="background:${colorOf(b.id) || bookColor(b.id + b.title)}"></i>
           <div class="so-t"><b>${esc(b.title)}</b><small>${esc((b.authors || []).join(', '))}</small></div>
