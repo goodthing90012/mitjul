@@ -222,7 +222,8 @@ function labelCanvas(text) {
 }
 
 export class Shelf {
-  constructor(container, { onBookTap, onEmptyTap } = {}) {
+  constructor(container, { onBookTap, onEmptyTap, onSwipe } = {}) {
+    this.onSwipe = onSwipe;
     this.container = container;
     this.onBookTap = onBookTap;
     this.onEmptyTap = onEmptyTap;
@@ -378,7 +379,7 @@ export class Shelf {
       const prev = pts.get(e.pointerId);
       const cur = { x: e.clientX, y: e.clientY };
       pts.set(e.pointerId, cur);
-      if (this.openState) return;
+      if (this.openState) { moved += Math.abs(cur.x - prev.x) + Math.abs(cur.y - prev.y); return; } // 펼친 상태: 밀기는 책장 넘기기로 (끝에서 판정)
       if (pts.size === 2 && pinch0) {
         const [a, b] = [...pts.values()];
         const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -400,6 +401,11 @@ export class Shelf {
       pts.delete(e.pointerId);
       if (pts.size < 2) pinch0 = null;
       if (pts.size === 0 && start && moved < 8) this._tap(e.clientX, e.clientY);
+      else if (pts.size === 0 && start && this.openState && !this.busy) {
+        // 옆으로 민 거리가 충분하고 세로보다 가로가 크면 넘기기 (왼쪽으로 밀면 다음 장)
+        const dx = e.clientX - start.x; const dy = e.clientY - start.y;
+        if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) this.onSwipe?.(dx < 0 ? 1 : -1);
+      }
       if (pts.size === 0) start = null;
     };
     el.addEventListener('pointerup', end);
@@ -624,6 +630,51 @@ export class Shelf {
     }
     this.dirty = true;
   }
+  // 책장 한 장 넘기기: 책등에 경첩을 단 얇은 종이 한 장이 빳빳하게 돌아감
+  // dir 1 = 다음(오른쪽 → 왼쪽), -1 = 이전. left/right = 넘긴 뒤 보일 두 페이지 그림
+  async turnPage(dir, left, right) {
+    if (!this.openState || this.busy) return;
+    this.busy = true;
+    const { g } = this.openState;
+    const { h, t, d, c } = g.userData.dims;
+    const { innerMat, rightMat } = g.userData.mats;
+    const bodyD = d - 0.04;
+    const leafFront = new THREE.MeshStandardMaterial({ roughness: 0.95 }); // +x 면 (오른쪽에 놓였을 때 보이는 면)
+    const leafBack = new THREE.MeshStandardMaterial({ roughness: 0.95 });  // -x 면 (왼쪽에 놓였을 때 보이는 면)
+    const setMap = (mat, cv) => { mat.map?.dispose(); mat.map = canvasTex(cv); mat.color.set('#ffffff'); mat.needsUpdate = true; };
+    const ANG = -Math.PI * 0.985;
+    if (dir > 0) {
+      leafFront.map = rightMat.map; leafFront.color.set('#ffffff'); // 지금 오른쪽 페이지가 넘어감
+      rightMat.map = null; setMap(rightMat, right);                  // 그 밑에서 새 오른쪽이 드러남
+      setMap(leafBack, left);                                       // 넘어간 종이 뒷면 = 새 왼쪽
+    } else {
+      leafBack.map = innerMat.map; leafBack.color.set('#ffffff');    // 지금 왼쪽 페이지가 되돌아옴
+      innerMat.map = null; setMap(innerMat, left);
+      setMap(leafFront, right);
+    }
+    const hinge = new THREE.Group();
+    hinge.position.set((t - 2 * c) / 2 + 0.003, 0, -0.02 + bodyD / 2);
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.004, h - 0.07, bodyD - 0.01),
+      [leafFront, leafBack, this.mats.page, this.mats.page, this.mats.page, this.mats.page]);
+    leaf.position.set(0.002, 0, -(bodyD - 0.01) / 2);
+    leaf.castShadow = true;
+    hinge.add(leaf);
+    g.add(hinge);
+    const a0 = dir > 0 ? 0 : ANG; const a1 = dir > 0 ? ANG : 0;
+    hinge.rotation.y = a0;
+    // 살짝 들렸다가 넘어가는 느낌: 각도는 부드러운 곡선, 중간에 바깥쪽으로 살짝 떠오름
+    await this.tween(520, (p) => {
+      hinge.rotation.y = a0 + (a1 - a0) * p;
+      hinge.position.x = (t - 2 * c) / 2 + 0.003 + Math.sin(p * Math.PI) * 0.06;
+    }, (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2));
+    if (dir > 0) setMap(innerMat, left); else setMap(rightMat, right);
+    g.remove(hinge);
+    leaf.geometry.dispose();
+    for (const m of [leafFront, leafBack]) { m.map?.dispose(); m.dispose(); }
+    this.dirty = true;
+    this.busy = false;
+  }
+
 
   async openBook(id, left, right) {
     if (this.busy) return;

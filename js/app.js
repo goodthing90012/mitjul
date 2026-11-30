@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.25.3';
+const APP_VERSION = '1.26.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -545,51 +545,134 @@ function cachedImg(src) {
   if (!im) { im = new Image(); im.onload = () => refreshPages(); im.src = src; imgCache.set(src, im); }
   return im.complete && im.naturalWidth ? im : null;
 }
-function rightPageCanvas() {
+// 밑줄 페이지 나누기: 한 페이지에 들어가는 만큼씩. 밑줄 페이지 k는 펼침 floor((k+1)/2)의 (k 짝수: 오른쪽, 홀수: 왼쪽)
+const PAGE_TOP_FIRST = 120; const PAGE_TOP = 90; const PAGE_BOTTOM = 700;
+function quoteBlock(x, q) {
+  x.font = '700 26px "Gowun Batang", serif';
+  const lines = q.text ? wrap(x, q.text + (q.draft ? '…' : ''), 380).slice(0, q.image ? 1 : 3) : [];
+  const im = q.image ? cachedImg(q.image) : null;
+  const imgH = q.image ? (im ? Math.min(150, (380 * im.naturalHeight) / im.naturalWidth) : 60) : 0;
+  return { lines, im, imgH, need: 36 + imgH + (imgH ? 10 : 0) + lines.length * 40 + 24 };
+}
+function quotePages() {
   const { quotes } = state.current;
+  const [, x] = mkCanvasMeasure();
+  const pages = [];
+  let i = 0;
+  while (i < quotes.length || !pages.length) {
+    let y = pages.length ? PAGE_TOP : PAGE_TOP_FIRST;
+    const from = i;
+    while (i < quotes.length) {
+      const b = quoteBlock(x, quotes[i]);
+      if (y + b.need > PAGE_BOTTOM && i > from) break;
+      y += b.need; i++;
+    }
+    pages.push({ from, to: i });
+    if (i >= quotes.length) break;
+  }
+  return pages;
+}
+let measureCtx = null;
+function mkCanvasMeasure() {
+  if (!measureCtx) measureCtx = document.createElement('canvas').getContext('2d');
+  return [null, measureCtx];
+}
+function quotePageCanvas(k, pages) {
+  const { quotes } = state.current;
+  const pg = pages[k];
+  const right = k % 2 === 0;
   const [c, x] = mkCanvas(512, 760);
-  paper(x, 512, 760, true);
-  x.fillStyle = '#1a1612'; x.font = '600 22px Pretendard, sans-serif';
-  x.fillText('밑줄 그은 문장', 70, 70);
+  paper(x, 512, 760, right);
+  const L = right ? 70 : 50; // 오른쪽 페이지는 안쪽 여백(책등 쪽)이 왼쪽
+  if (k === 0) {
+    x.fillStyle = '#1a1612'; x.font = '600 22px Pretendard, sans-serif';
+    x.fillText('밑줄 그은 문장', L, 70);
+  }
   if (!quotes.length) {
     x.fillStyle = '#1a1612'; x.font = '700 28px "Gowun Batang", serif';
-    x.fillText('아직 밑줄이 없어요.', 70, 340);
-    x.fillText('아래에서 첫 밑줄을', 70, 390);
-    x.fillText('그어보세요.', 70, 440);
+    x.fillText('아직 밑줄이 없어요.', L, 340);
+    x.fillText('아래에서 첫 밑줄을', L, 390);
+    x.fillText('그어보세요.', L, 440);
     return c;
   }
-  let y = 120;
-  for (const q of quotes) {
-    x.font = '700 26px "Gowun Batang", serif';
-    const lines = q.text ? wrap(x, q.text + (q.draft ? '…' : ''), 380).slice(0, q.image ? 1 : 3) : [];
-    const im = q.image ? cachedImg(q.image) : null;
-    const imgH = q.image ? (im ? Math.min(150, (380 * im.naturalHeight) / im.naturalWidth) : 60) : 0;
-    const need = 36 + imgH + (imgH ? 10 : 0) + lines.length * 40 + 24;
-    if (y + need > 730) break;
+  let y = k === 0 ? PAGE_TOP_FIRST : PAGE_TOP;
+  for (let i = pg.from; i < pg.to; i++) {
+    const q = quotes[i];
+    const { lines, im, imgH } = quoteBlock(x, q);
     x.fillStyle = '#c8553d'; x.font = '700 20px Pretendard, sans-serif';
-    x.fillText(`${q.draft ? '🔖 ' : ''}p.${q.page || '?'}`, 70, y);
+    x.fillText(`${q.draft ? '🔖 ' : ''}p.${q.page || '?'}`, L, y);
     y += 20;
     if (q.image) {
       if (im) {
         const w = Math.min(380, (imgH * im.naturalWidth) / im.naturalHeight);
-        x.drawImage(im, 70, y, w, imgH);
-      } else { x.fillStyle = 'rgba(43,38,34,.08)'; x.fillRect(70, y, 380, imgH); }
+        x.drawImage(im, L, y, w, imgH);
+      } else { x.fillStyle = 'rgba(43,38,34,.08)'; x.fillRect(L, y, 380, imgH); }
       y += imgH + 10;
     }
     y += 16;
     x.font = '700 26px "Gowun Batang", serif';
     lines.forEach((l) => {
       const w = x.measureText(l).width;
-      if (!q.draft) { x.fillStyle = 'rgba(242,201,76,.55)'; x.fillRect(68, y - 12, w + 4, 14); }
-      x.fillStyle = '#1a1612'; x.fillText(l, 70, y);
+      if (!q.draft) { x.fillStyle = 'rgba(242,201,76,.55)'; x.fillRect(L - 2, y - 12, w + 4, 14); }
+      x.fillStyle = '#1a1612'; x.fillText(l, L, y);
       y += 40;
     });
     y += 24 - (lines.length ? 0 : 16);
   }
+  // 아래 쪽 번호 (펼침 위치를 알 수 있게)
+  x.fillStyle = '#1a1612'; x.font = '600 18px Pretendard, sans-serif';
+  x.textAlign = 'center'; x.fillText(`${k + 1} / ${pages.length}`, 256, 735); x.textAlign = 'left';
   return c;
 }
+// 펼침 s의 [왼쪽, 오른쪽] 그림과 그 펼침의 첫 밑줄 번호
+function spreadCanvases(s, pages = quotePages()) {
+  const left = s === 0 ? leftPageCanvas() : quotePageCanvas(2 * s - 1, pages);
+  const rk = 2 * s;
+  const right = rk < pages.length ? quotePageCanvas(rk, pages) : blankPageCanvas(true);
+  return { left, right };
+}
+function blankPageCanvas(right) { const [c, x] = mkCanvas(512, 760); paper(x, 512, 760, right); return c; }
+function spreadCount(pages = quotePages()) { return Math.floor(pages.length / 2) + 1; }
+function firstQuoteOfSpread(s, pages = quotePages()) {
+  const k = s === 0 ? 0 : 2 * s - 1;
+  return pages[k] ? state.current.quotes[pages[k].from] : null;
+}
+function spreadOfQuote(id, pages = quotePages()) {
+  const i = state.current.quotes.findIndex((q) => q.id === id);
+  if (i < 0) return 0;
+  const k = pages.findIndex((pg) => i >= pg.from && i < pg.to);
+  return k <= 0 ? 0 : Math.floor((k + 1) / 2);
+}
+// 책장 넘기기: dir +1 다음, -1 이전, 또는 특정 펼침으로
+let turning = false;
+async function turnTo(target, { syncList = true } = {}) {
+  if (!state.current || !shelf.openState || turning) return;
+  const pages = quotePages();
+  const n = spreadCount(pages);
+  const s0 = state.spread || 0;
+  const s1 = Math.max(0, Math.min(n - 1, target));
+  if (s1 === s0) { if (syncList) flashQuote(firstQuoteOfSpread(s0, pages)); return; }
+  turning = true;
+  state.spread = s1;
+  const { left, right } = spreadCanvases(s1, pages);
+  if (syncList) flashQuote(firstQuoteOfSpread(s1, pages));
+  try { await shelf.turnPage(s1 > s0 ? 1 : -1, left, right); } finally { turning = false; }
+}
+// 목록에서 그 밑줄 카드로 부드럽게 이동하고 잠깐 강조
+function flashQuote(q) {
+  if (!q || state.tab !== 'quotes') return;
+  const el = document.querySelector(`#bookPanel .q[data-id="${q.id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
+  el.addEventListener('animationend', () => el.classList.remove('flash'), { once: true });
+}
 function refreshPages() {
-  if (state.current && shelf.openState) shelf.setPageCanvases(leftPageCanvas(), rightPageCanvas());
+  if (!state.current || !shelf.openState || turning) return;
+  const pages = quotePages();
+  state.spread = Math.min(state.spread || 0, spreadCount(pages) - 1);
+  const { left, right } = spreadCanvases(state.spread, pages);
+  shelf.setPageCanvases(left, right);
 }
 // 글꼴이 다 받아진 뒤 페이지를 한 번 더 그림 (먼저 열리면 대체 글꼴로 흐리게 그려지므로)
 let pageFontsReady = false;
@@ -616,7 +699,9 @@ async function openBook(id, focusQuoteId) {
   if (focusQuoteId) setTimeout(() => focusQuote(focusQuoteId), 350);
   shelf.focusBook(id);
   shelf.topFrac = panelOff() / innerHeight;
-  await shelf.openBook(id, leftPageCanvas(), rightPageCanvas());
+  state.spread = 0;
+  const sp = spreadCanvases(0);
+  await shelf.openBook(id, sp.left, sp.right);
   ensurePageFonts();
 }
 
@@ -770,6 +855,10 @@ function renderQuotes() {
     const q = quotes.find((x) => x.id === a.dataset.id);
     if (q?.text) longPressCopy(a, () => q.text);
   });
+  $$('.q', body).forEach((a) => a.addEventListener('click', () => {
+    // 카드를 누르면 펼친 책도 그 밑줄이 있는 장으로 넘어감 (편집 창은 그대로 열림)
+    if (shelf?.openState) turnTo(spreadOfQuote(a.dataset.id), { syncList: false });
+  }));
   $$('.q', body).forEach((a) => (a.onclick = (e) => {
     const nm = e.target.closest('.nm');
     const q = quotes.find((x) => x.id === a.dataset.id);
@@ -2783,6 +2872,7 @@ async function init() {
     shelf = new Shelf($('#stage'), {
       onBookTap: (id) => { if (!state.current) openBook(id); },
       onEmptyTap: () => { if (state.current && !shelf.busy) back(); },
+      onSwipe: (dir) => { if (state.current) turnTo((state.spread || 0) + dir); },
     });
   } catch (e) {
     $('#stage').innerHTML = '<div class="nogl">이 기기에서는 3D 책장을 띄울 수 없어요.</div>';
