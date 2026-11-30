@@ -663,11 +663,18 @@ export class Shelf {
     const a0 = dir > 0 ? 0 : ANG; const a1 = dir > 0 ? ANG : 0;
     hinge.rotation.y = a0;
     // 살짝 들렸다가 넘어가는 느낌: 각도는 부드러운 곡선, 중간에 바깥쪽으로 살짝 떠오름
+    // 종이가 반을 넘어가면(세워진 뒤) 그 밑의 페이지를 미리 새 내용으로 바꿔 둠
+    // → 내려앉는 종이와 밑장이 같은 내용이라, 끝에 옛 페이지(첫 장의 책 정보 등)가 번쩍 보이지 않음
+    const under = canvasTex(dir > 0 ? left : right); // 밑장에 쓸 그림은 미리 그래픽 칩에 올려 둠 (바꾸는 순간 멈칫 방지)
+    this.renderer.initTexture?.(under);
+    const swapUnder = () => { const m = dir > 0 ? innerMat : rightMat; m.map?.dispose(); m.map = under; m.color.set('#ffffff'); m.needsUpdate = true; };
+    let swapped = false;
     await this.tween(520, (p) => {
       hinge.rotation.y = a0 + (a1 - a0) * p;
       hinge.position.x = (t - 2 * c) / 2 + 0.003 + Math.sin(p * Math.PI) * 0.06;
+      if (!swapped && p >= 0.5) { swapped = true; swapUnder(); }
     }, (p) => (p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2));
-    if (dir > 0) setMap(innerMat, left); else setMap(rightMat, right);
+    if (!swapped) swapUnder();
     g.remove(hinge);
     leaf.geometry.dispose();
     for (const m of [leafFront, leafBack]) { m.map?.dispose(); m.dispose(); }
