@@ -146,7 +146,7 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     x.roundRect ? x.roundRect(-rw / 2, -lh / 2, rw, lh, 6) : x.rect(-rw / 2, -lh / 2, rw, lh);
     x.fillStyle = '#fffaf0'; x.fill();
     x.lineWidth = 1; x.strokeStyle = e._k.color; x.stroke();
-    x.font = `600 11px ${font}`; x.fillStyle = e._k.color; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.font = `600 ${e._fs || 11}px ${font}`; x.fillStyle = e._k.color; x.textAlign = 'center'; x.textBaseline = 'middle';
     e._rows.forEach((r, i) => x.fillText(r, 0, (i - (e._rows.length - 1) / 2) * 13 + 0.5));
     (e._sprs ||= {})[S] = { c, w, h };
   }
@@ -355,9 +355,10 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
       e._gk = `${e._k.color}|${e._wid}|${e._k.dash}|`;
       if (e.spoiler) e.label = '🙈 ?';
       e._lg = !!e.label;
+      e._fs = e.spoiler ? 14 : 11; // 스포 표시는 눈에 띄게
       if (e._lg) {
         e._rows = splitLabel(e.label);
-        e._tw = Math.max(...e._rows.map((r) => measure(r, 11, 600)));
+        e._tw = Math.max(...e._rows.map((r) => measure(r, e._fs, 600)));
       }
     }
     for (const n of nodes.values()) {
@@ -466,11 +467,25 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
   /* ---- 관계 이름 자리 ---- */
   function labelW(e) { return e._tw || 0; }
   function needLen(e, a, b) { return labelW(e) + 14 + (a.bw + b.bw) / 2 + 16 + (e._extra || 0); }
-  function labelH(e) { return e._rows.length > 1 ? 31 : 18; }
+  function labelH(e) { return e._rows.length > 1 ? 31 : e._fs > 11 ? 22 : 18; }
   function growHidden() {
     let grew = false;
     for (const e of edges) if (e._lg && !e._vis && (e._extra || 0) < 120) { e._extra = (e._extra || 0) + 30; grew = true; }
     return grew;
+  }
+  // 다른 관계선이 이 상자를 지나가는지
+  function crossed(box, self) {
+    const segHits = (x1, y1, x2, y2) => {
+      if (Math.max(x1, x2) < box.x0 || Math.min(x1, x2) > box.x1 || Math.max(y1, y2) < box.y0 || Math.min(y1, y2) > box.y1) return false;
+      const side = (px, py) => Math.sign((x2 - x1) * (py - y1) - (y2 - y1) * (px - x1));
+      const s = [side(box.x0, box.y0), side(box.x1, box.y0), side(box.x0, box.y1), side(box.x1, box.y1)];
+      return !(s.every((v) => v > 0) || s.every((v) => v < 0));
+    };
+    return edges.some((o) => {
+      if (o === self) return false;
+      const a = nodes.get(o.from); const b = nodes.get(o.to);
+      return a && b && segHits(a.x, a.y, b.x, b.y);
+    });
   }
   function placeLabels() {
     const boxes = [...nodes.values()].map((n) => ({ x0: n.x - n.bw / 2 - 2, x1: n.x + n.bw / 2 + 2, y0: n.y - NODE_R - 2, y1: n.y - NODE_R + n.bh }));
@@ -482,11 +497,15 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     for (const { e, a: a0, b: b0 } of list) {
       const a = focus && e.to === focus ? b0 : a0; const b = focus && e.to === focus ? a0 : b0;
       const tw = labelW(e) + 14; const hh = labelH(e) / 2 + 2;
+      let pick = null;
       for (const t of [0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72]) {
         const x = a.x + (b.x - a.x) * t; const y = a.y + (b.y - a.y) * t;
         const box = { x0: x - tw / 2, x1: x + tw / 2, y0: y - hh, y1: y + hh };
-        if (!hit(box)) { e._t = t; e._from = a.p.id; e._vis = true; boxes.push(box); break; }
+        if (hit(box)) continue;
+        if (!pick) pick = { t, box };
+        if (!crossed(box, e)) { pick = { t, box }; break; } // 다른 선이 지나가지 않는 자리를 먼저
       }
+      if (pick) { e._t = pick.t; e._from = a.p.id; e._vis = true; boxes.push(pick.box); }
     }
   }
 
