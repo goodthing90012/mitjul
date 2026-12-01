@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.28.7';
+const APP_VERSION = '1.29.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -266,6 +266,54 @@ async function revealPerson(id) {
   });
 }
 // 잘못 열었을 때: 다시 '다음에 만날 인물'로 (순서는 그대로)
+// 같은 사람 합치기: 이 인물(p)을 고른 인물(keep)에 합침. 관계는 keep으로 옮기고, p의 이름·별칭은 keep의 별칭으로
+function mergePersonSheet(p) {
+  const others = state.current.allPeople.filter((x) => x.id !== p.id);
+  const body = openSheet(`
+    <h3>‘${esc(p.name)}’와 같은 사람</h3>
+    <p class="hint">고른 인물 쪽으로 합쳐요. ‘${esc(p.name)}’의 관계는 옮겨지고, 이 이름은 별칭으로 남아요.</p>
+    <input id="mgFind" placeholder="이름으로 찾기" autocomplete="off">
+    <div class="merge-list" id="mgList"></div>`);
+  const draw = () => {
+    const q = $('#mgFind', body).value.trim();
+    // 이름이 비슷한 사람을 먼저 (표기 차이·호칭 포함)
+    const score = (x) => (q ? (normalizeName(x.name).includes(normalizeName(q)) ? 0 : similar(q, x.name) ? 1 : 9) : similar(p.name, x.name) || [...(x.aliases || [])].some((a) => similar(p.name, a.name)) ? 0 : 5);
+    const list = others.map((x) => ({ x, s: score(x) })).filter((o) => o.s < 9).sort((a, b) => a.s - b.s).slice(0, 30);
+    $('#mgList', body).innerHTML = list.map(({ x }) => `<button type="button" class="res" data-id="${x.id}"><b>${esc(x.name)}</b><small>${esc((x.aliases || []).map((a) => a.name).slice(0, 3).join(' · '))}${x.hidden ? ' · 아직 안 만남' : ''}</small></button>`).join('') || '<p class="hint">찾는 사람이 없어요</p>';
+    $$('#mgList [data-id]', body).forEach((b) => (b.onclick = async () => {
+      const keep = others.find((x) => x.id === b.dataset.id);
+      if (!confirm(`‘${p.name}’을(를) ‘${keep.name}’(으)로 합칠까요?`)) return;
+      await mergePeople(p, keep);
+      await closeTop();
+      toast(`‘${keep.name}’(으)로 합쳤어요`);
+    }));
+  };
+  $('#mgFind', body).oninput = draw;
+  draw();
+}
+async function mergePeople(p, keep) {
+  const bookId = p.bookId || state.current.book.id;
+  const k = { ...(await db.get('people', keep.id)) };
+  const src = await db.get('people', p.id);
+  const have = new Set([k.name, ...(k.aliases || []).map((a) => a.name)]);
+  k.aliases = [...(k.aliases || [])];
+  for (const a of [{ kind: /(양|씨|부인|경|님|아가씨)$/.test(src.name) ? '호칭' : '별명', name: src.name }, ...(src.aliases || [])]) {
+    if (a.name && !have.has(a.name)) { k.aliases.push(a); have.add(a.name); }
+  }
+  if (!k.desc && src.desc) k.desc = src.desc;
+  if (!k.family && src.family) k.family = src.family;
+  if (src.firstPage && (!k.firstPage || src.firstPage < k.firstPage)) k.firstPage = src.firstPage;
+  await db.put('people', k);
+  // 관계 옮기기 (자기 자신과의 관계가 되면 버림)
+  for (const r of await db.byBook('relations', bookId)) {
+    if (r.from !== p.id && r.to !== p.id) continue;
+    const nr = { ...r, from: r.from === p.id ? k.id : r.from, to: r.to === p.id ? k.id : r.to };
+    if (nr.from === nr.to) await db.del('relations', r.id); else await db.put('relations', nr);
+  }
+  await db.del('people', p.id);
+  await afterChange();
+}
+
 async function rehidePerson(p) {
   const raw = state.current.allPeople.find((x) => x.id === p.id) || p;
   await db.put('people', { ...raw, hidden: true });
@@ -1372,9 +1420,30 @@ function findPersonIn(list, name) {
   const names = (p) => [p.name, ...(p.aliases || []).map((x) => x.name)].map(norm);
   const exact = list.find((p) => names(p).includes(n));
   if (exact) return exact;
+  // 이미 있는 사람을 새로 만들지 않게, 조금 느슨하게 한 번 더 (단, 딱 한 명만 맞을 때만)
+  const uniq = (arr) => (arr.length === 1 ? arr[0] : null);
+  const tight = (x) => norm(x).replace(/\s+/g, '');
+  // ① 띄어쓰기만 다름: 드버그 양 = 드 버그 양
+  const t1 = uniq(list.filter((p) => names(p).some((x) => x.replace(/\s+/g, '') === tight(name))));
+  if (t1) return t1;
+  // ② 표기만 다름: 루커스 = 루카스, 위캄 = 위컴 (소리가 같으면)
+  const sk = soundKey(name);
+  if (sk.length >= 4) { const t2 = uniq(list.filter((p) => [p.name, ...(p.aliases || []).map((x) => x.name)].some((x) => soundKey(x) === sk))); if (t2) return t2; }
+  // ③ 호칭만 붙음: '드버그 양' → 성이 '드 버그'인 사람 (양·씨·님·아가씨·군·경)
+  const core = tight(name).replace(/(양|씨|님|아가씨|군|경)$/, '');
+  if (core !== tight(name) && core.length >= 2) {
+    const t3 = uniq(list.filter((p) => names(p).some((x) => { const y = x.replace(/\s+/g, ''); return y === core || y.endsWith(core) || y.replace(/(양|씨|님|아가씨|군|경)$/, '') === core; })));
+    if (t3) return t3;
+  }
   // 한 단어 이름 맞추기는 대표 이름끼리만 ('다아시 부인' 같은 호칭 때문에 엉뚱한 사람과 합쳐지지 않게)
   const one = (arr) => (arr.length === 1 ? arr[0] : null);
-  if (!n.includes(' ')) return one(list.filter((p) => { const x = norm(p.name); return x.includes(' ') && x.split(' ')[0] === n; }));
+  if (!n.includes(' ')) {
+    const byFirst = one(list.filter((p) => { const x = norm(p.name); return x.includes(' ') && x.split(' ')[0] === n; }));
+    if (byFirst) return byFirst;
+    // 한 단어인데 표기만 다름: '위캄' → '조지 위컴'의 '위컴' (이름 낱말 중 소리가 같은 게 딱 한 명일 때)
+    if (sk.length >= 4) return one(list.filter((p) => norm(p.name).split(' ').some((w) => soundKey(w) === sk)));
+    return null;
+  }
   const first = n.split(' ')[0];
   return one(list.filter((p) => { const x = norm(p.name); return !x.includes(' ') && x === first; }));
 }
@@ -1634,8 +1703,10 @@ function personSheet(p) {
     ${p.descSpoiler ? `<button class="spoil-chip wide" type="button" id="pUnspoil">🙈 설명 보기 <small>스포 주의 · 한 번 보면 계속 보여요</small></button>` : ''}
     <textarea id="pDesc" class="desc-area" rows="2" placeholder="어떤 사람인지 한 줄" ${p.descSpoiler ? 'hidden' : ''}>${esc(p.desc || '')}</textarea>
     ${!isNew && p.order != null ? '<button class="ghost wide" id="pRehide" type="button">🙈 아직 안 만났어요 (다시 가리기)</button>' : ''}
+    ${isNew ? '' : '<button class="ghost wide" id="pMerge" type="button">🔗 같은 사람이 또 있어요 (합치기)</button>'}
     <div class="btn-row">${isNew ? '' : '<button class="danger" id="pDel">삭제</button>'}<button class="primary" id="pSave">저장</button></div>`);
   $('#pRehide', body) && ($('#pRehide', body).onclick = async () => { await closeTop(); await rehidePerson(p); });
+  $('#pMerge', body) && ($('#pMerge', body).onclick = async () => { await closeTop(); mergePersonSheet(p); });
   const list = $('#aliasList', body);
   $('#pNames', body) && ($('#pNames', body).onclick = async () => {
     if (!confirm('가려둔 이름과 결혼 정보를 볼까요? 뒷이야기가 보일 수 있어요.')) return;
