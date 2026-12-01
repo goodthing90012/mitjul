@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.29.0';
+const APP_VERSION = '1.30.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -272,7 +272,7 @@ function mergePersonSheet(p) {
   const body = openSheet(`
     <h3>‘${esc(p.name)}’와 같은 사람</h3>
     <p class="hint">고른 인물 쪽으로 합쳐요. ‘${esc(p.name)}’의 관계는 옮겨지고, 이 이름은 별칭으로 남아요.</p>
-    <input id="mgFind" placeholder="이름으로 찾기" autocomplete="off">
+    <div class="gsearch gs-inline"><div class="gs-bar"><input id="mgFind" type="text" placeholder="이름으로 찾기 · 애칭·호칭도 돼요" autocomplete="off" enterkeyhint="search"><button type="button" class="gs-x" id="mgX" aria-label="지우기" hidden>✕</button></div></div>
     <div class="merge-list" id="mgList"></div>`);
   const draw = () => {
     const q = $('#mgFind', body).value.trim();
@@ -288,7 +288,8 @@ function mergePersonSheet(p) {
       toast(`‘${keep.name}’(으)로 합쳤어요`);
     }));
   };
-  $('#mgFind', body).oninput = draw;
+  $('#mgFind', body).oninput = () => { $('#mgX', body).hidden = !$('#mgFind', body).value; draw(); };
+  $('#mgX', body).onclick = () => { $('#mgFind', body).value = ''; $('#mgX', body).hidden = true; draw(); $('#mgFind', body).focus(); };
   draw();
 }
 async function mergePeople(p, keep) {
@@ -1413,43 +1414,55 @@ function quickPersonSheet(after) {
 /* ---------- 문장·JSON으로 한꺼번에 ---------- */
 // 이름으로 인물 찾기: 정확히 같은 이름·다른 이름 우선, 없으면 '엘리자베스' ↔ '엘리자베스 베넷'처럼
 // 이름 한 단어만 쓴 경우를 딱 한 명일 때만 같은 사람으로 봄 ('베넷 씨'와 '베넷 부인'은 다른 사람)
-function findPersonIn(list, name) {
+function matchPersonCore(list, name) {
   const norm = (x) => String(x || '').trim().replace(/\s+/g, ' ').toLowerCase();
   const n = norm(name);
-  if (!n) return null;
+  if (!n) return { p: null };
   const names = (p) => [p.name, ...(p.aliases || []).map((x) => x.name)].map(norm);
   const exact = list.find((p) => names(p).includes(n));
-  if (exact) return exact;
+  if (exact) return { p: exact, sure: true };
   // 이미 있는 사람을 새로 만들지 않게, 조금 느슨하게 한 번 더 (단, 딱 한 명만 맞을 때만)
   const uniq = (arr) => (arr.length === 1 ? arr[0] : null);
   const tight = (x) => norm(x).replace(/\s+/g, '');
   // ① 띄어쓰기만 다름: 드버그 양 = 드 버그 양
   const t1 = uniq(list.filter((p) => names(p).some((x) => x.replace(/\s+/g, '') === tight(name))));
-  if (t1) return t1;
+  if (t1) return { p: t1 };
   // ② 표기만 다름: 루커스 = 루카스, 위캄 = 위컴 (소리가 같으면)
   const sk = soundKey(name);
-  if (sk.length >= 4) { const t2 = uniq(list.filter((p) => [p.name, ...(p.aliases || []).map((x) => x.name)].some((x) => soundKey(x) === sk))); if (t2) return t2; }
+  if (sk.length >= 4) { const t2 = uniq(list.filter((p) => [p.name, ...(p.aliases || []).map((x) => x.name)].some((x) => soundKey(x) === sk))); if (t2) return { p: t2 }; }
   // ③ 호칭만 붙음: '드버그 양' → 성이 '드 버그'인 사람 (양·씨·님·아가씨·군·경)
   const core = tight(name).replace(/(양|씨|님|아가씨|군|경)$/, '');
   if (core !== tight(name) && core.length >= 2) {
     const t3 = uniq(list.filter((p) => names(p).some((x) => { const y = x.replace(/\s+/g, ''); return y === core || y.endsWith(core) || y.replace(/(양|씨|님|아가씨|군|경)$/, '') === core; })));
-    if (t3) return t3;
+    if (t3) return { p: t3 };
   }
   // 한 단어 이름 맞추기는 대표 이름끼리만 ('다아시 부인' 같은 호칭 때문에 엉뚱한 사람과 합쳐지지 않게)
   const one = (arr) => (arr.length === 1 ? arr[0] : null);
   if (!n.includes(' ')) {
     const byFirst = one(list.filter((p) => { const x = norm(p.name); return x.includes(' ') && x.split(' ')[0] === n; }));
-    if (byFirst) return byFirst;
+    if (byFirst) return { p: byFirst };
     // 한 단어인데 표기만 다름: '위캄' → '조지 위컴'의 '위컴' (이름 낱말 중 소리가 같은 게 딱 한 명일 때)
-    if (sk.length >= 4) return one(list.filter((p) => norm(p.name).split(' ').some((w) => soundKey(w) === sk)));
-    return null;
+    if (sk.length >= 4) return { p: one(list.filter((p) => norm(p.name).split(' ').some((w) => soundKey(w) === sk))) };
+    return { p: null };
   }
   const first = n.split(' ')[0];
-  return one(list.filter((p) => { const x = norm(p.name); return !x.includes(' ') && x === first; }));
+  return { p: one(list.filter((p) => { const x = norm(p.name); return !x.includes(' ') && x === first; })) };
 }
+// 이름 → { p: 맞는 인물, sure: 확실한지, cands: 애매할 때 고를 후보들 }
+const HONOR_RE = /(양|씨|님|아가씨|군|경|부인|선생|어르신)$/;
+function matchPerson(list, name) {
+  const m = matchPersonCore(list, name) || { p: null };
+  if (m.sure) return m;
+  // 후보: 이름 낱말이 겹치거나(호칭 빼고) 소리가 비슷한 사람
+  const words = (x) => normalizeName(x).split(' ').map((w) => w.replace(HONOR_RE, '')).filter((w) => w.length >= 2);
+  const qw = words(name);
+  const cands = list.filter((x) => x !== m.p && [x.name, ...(x.aliases || []).map((a) => a.name)].some((nm) => similar(name, nm) || words(nm).some((w) => qw.includes(w))));
+  return { p: m.p, sure: false, cands: [...(m.p ? [m.p] : []), ...cands].slice(0, 5) };
+}
+function findPersonIn(list, name) { return matchPerson(list, name).p; }
 
 // 계획(plan)을 실제 데이터로: 없는 인물은 만들고, 이름·가문·관계를 붙임. dry=true면 미리보기만
-async function applyPeoplePlan(plan, { dry = false, hide = false } = {}) {
+async function applyPeoplePlan(plan, { dry = false, hide = false, choices = new Map() } = {}) {
   const bookId = state.current.book.id;
   const people = (await db.byBook('people', bookId)).map((p) => ({ ...p, aliases: [...(p.aliases || [])] }));
   const rels = await db.byBook('relations', bookId);
@@ -1463,13 +1476,31 @@ async function applyPeoplePlan(plan, { dry = false, hide = false } = {}) {
   const orderBase = nextOrder;
   nextOrder += plannedOrder.size;
   let relSeq = 0;
+  // 애매한 이름: 확실하지 않으면 추천을 기본으로 하되, 사용자가 고른 게 있으면 그걸로 (choices: 이름 → 인물 id 또는 'new')
+  const original = new Set(people.map((x) => x.id));
+  const ambiguous = new Map();
+  const madeFor = new Map(); // 'new'로 고른 이름은 한 번만 새로 만들기
   const get = (name, page = 0) => {
-    let p = findPersonIn(people, name);
+    let p = null;
+    const key = name.trim();
+    if (!madeFor.has(key) && !ambiguous.has(key)) {
+      const m = matchPerson(people.filter((x) => original.has(x.id)), name);
+      if (!m.sure && m.cands?.length) ambiguous.set(key, { name: key, suggest: m.p ? m.p.id : 'new', cands: m.cands.map((x) => ({ id: x.id, name: x.name, hidden: !!x.hidden })) });
+    }
+    if (choices.has(key)) {
+      const v = choices.get(key);
+      p = v === 'new' ? madeFor.get(key) || null : people.find((x) => x.id === v) || null;
+    } else {
+      const m = matchPerson(people, name);
+      p = m.p;
+      if (p && !original.has(p.id) && !m.sure) p = null; // 이번에 새로 만든 사람과의 느슨한 일치는 믿지 않음
+    }
     if (!p) {
       p = { id: uid(), bookId, name: name.trim(), aliases: [], firstPage: page, createdAt: t++ };
       if (hide) { p.hidden = true; p.order = plannedOrder.has(name) ? orderBase + plannedOrder.get(name) : nextOrder++; }
       people.push(p);
       created.add(p.id);
+      madeFor.set(key, p);
     }
     return p;
   };
@@ -1515,7 +1546,19 @@ async function applyPeoplePlan(plan, { dry = false, hide = false } = {}) {
     for (const r of newRels) await db.put('relations', r);
   }
   const newNames = people.filter((p) => created.has(p.id)).map((p) => p.name);
-  return { out, newNames, relCount: newRels.length };
+  return { out, newNames, relCount: newRels.length, ambiguous: [...ambiguous.values()] };
+}
+
+// 애매한 이름마다 '이 사람이에요?' 고르기 칩. 기본은 추천(없으면 새 인물)
+function choicesHtml(amb, choices) {
+  if (!amb.length) return '';
+  return `<div class="pick-box"><div class="pick-head">이미 있는 사람일 수도 있어요 · 맞는 걸 골라주세요</div>${amb.map((a, i) => {
+    const cur = choices.get(a.name) ?? a.suggest;
+    return `<div class="pick-row"><b>${esc(a.name)}</b><span class="pick-arrow">→</span>${a.cands.map((c) => `<button type="button" class="pick ${cur === c.id ? 'on' : ''}" data-i="${i}" data-v="${c.id}">${esc(c.name)}${c.hidden ? ' <small>안 만남</small>' : ''}</button>`).join('')}<button type="button" class="pick ${cur === 'new' ? 'on' : ''}" data-i="${i}" data-v="new">새 인물</button></div>`;
+  }).join('')}</div>`;
+}
+function bindChoices(root, amb, choices, onChange) {
+  $$('.pick', root).forEach((b) => (b.onclick = () => { choices.set(amb[+b.dataset.i].name, b.dataset.v); onChange(); }));
 }
 
 function textPeopleSheet() {
@@ -1532,14 +1575,16 @@ function textPeopleSheet() {
     <div id="ptPrev" class="pt-prev"></div>
     <div class="btn-row"><button class="primary" id="ptApply" disabled>이대로 넣기</button></div>`, { full: true, onClose: () => { try { rec?.stop(); } catch {} } });
   const ta = $('#ptIn', body);
+  const choices = new Map();
   const preview = async () => {
     const plan = parseText(ta.value);
     if (!plan.length) { $('#ptPrev', body).innerHTML = ''; $('#ptApply', body).disabled = true; return; }
-    const { out, newNames } = await applyPeoplePlan(plan, { dry: true });
-    $('#ptPrev', body).innerHTML = out.map((o) => o.ok
+    const { out, newNames, ambiguous } = await applyPeoplePlan(plan, { dry: true, choices });
+    $('#ptPrev', body).innerHTML = choicesHtml(ambiguous, choices) + out.map((o) => o.ok
       ? `<div class="pp ok"><b>${esc(o.text)}</b><small>${esc(o.sub)}</small></div>`
       : `<div class="pp bad"><b>${esc(o.text)}</b><small>${esc(o.why)} · "A와 B는 관계" 모양으로 적어보세요</small></div>`).join('') +
       (newNames.length ? `<div class="pp new">새 인물: ${newNames.map(esc).join(', ')}</div>` : '');
+    bindChoices($('#ptPrev', body), ambiguous, choices, preview);
     $('#ptApply', body).disabled = !out.some((o) => o.ok);
   };
   let tmr = 0;
@@ -1564,7 +1609,7 @@ function textPeopleSheet() {
   };
   $('#ptApply', body).onclick = async () => {
     try { rec?.stop(); } catch {}
-    const { newNames, relCount } = await applyPeoplePlan(parseText(ta.value));
+    const { newNames, relCount } = await applyPeoplePlan(parseText(ta.value), { choices });
     await afterChange();
     await closeTop();
     toast(`새 인물 ${newNames.length}명, 관계 ${relCount}개를 넣었어요`);
@@ -1623,6 +1668,8 @@ ${JSON.stringify(JSON_EXAMPLE, null, 2)}`;
     <div class="btn-row"><button class="primary" id="pjApply" disabled>가려서 넣기</button></div>`, { full: true });
   const ta = $('#pjIn', body);
   let plan = [];
+  const choices = new Map();
+  let openDetails = false;
   const parse = async () => {
     const raw = ta.value.trim();
     plan = [];
@@ -1635,11 +1682,14 @@ ${JSON.stringify(JSON_EXAMPLE, null, 2)}`;
       $('#pjApply', body).disabled = true;
       return;
     }
-    const { out, newNames, relCount } = await applyPeoplePlan(plan, { dry: true, hide: true });
+    const { out, newNames, relCount, ambiguous } = await applyPeoplePlan(plan, { dry: true, hide: true, choices });
     const people = plan.filter((x) => x.type === 'person');
     // 미리보기도 스포가 될 수 있어서 기본은 개수만
     $('#pjPrev', body).innerHTML = `<div class="pp new">인물 ${people.length}명 (새로 ${newNames.length}명) · 새 관계 ${relCount}개 · 모두 가려진 채로 들어가요</div>
-      <details class="spoil"><summary>⚠ 스포 주의 · 내용 펼쳐보기</summary>${out.filter((o) => o.sub !== '인물').slice(0, 60).map((o) => `<div class="pp ok"><b>${esc(o.text)}</b><small>${esc(o.sub || '')}</small></div>`).join('')}</details>`;
+      ${ambiguous.length ? `<div class="pp warn">이미 있는 사람일 수도 있는 이름 ${ambiguous.length}개 · 아래를 펼쳐 확인해 주세요 (안 고르면 추천대로)</div>` : ''}
+      <details class="spoil" ${openDetails ? 'open' : ''}><summary>⚠ 스포 주의 · 내용 펼쳐보기</summary>${choicesHtml(ambiguous, choices)}${out.filter((o) => o.sub !== '인물').slice(0, 60).map((o) => `<div class="pp ok"><b>${esc(o.text)}</b><small>${esc(o.sub || '')}</small></div>`).join('')}</details>`;
+    $('#pjPrev details', body).ontoggle = (e) => { openDetails = e.target.open; };
+    bindChoices($('#pjPrev', body), ambiguous, choices, parse);
     $('#pjApply', body).disabled = !plan.length;
   };
   ta.oninput = () => parse();
@@ -1657,7 +1707,7 @@ ${JSON.stringify(JSON_EXAMPLE, null, 2)}`;
     running = true;
     applyBtn.textContent = '넣는 중…';
     try {
-      const { newNames, relCount } = await applyPeoplePlan(plan, { hide: true });
+      const { newNames, relCount } = await applyPeoplePlan(plan, { hide: true, choices });
       await closeTop();
       try { await afterChange(); } catch (e) { console.error(e); }
       toast(`가려서 넣었어요: 인물 ${newNames.length}명, 관계 ${relCount}개 · 만날 때마다 '만났어요'를 눌러주세요`, 5000);

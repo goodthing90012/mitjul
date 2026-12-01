@@ -582,3 +582,14 @@ input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: te
 @keyframes qflash { 0% { box-shadow: 0 0 0 0 rgba(242,201,76,0); } 25% { box-shadow: 0 0 0 4px rgba(242,201,76,.9); } 100% { box-shadow: 0 0 0 0 rgba(242,201,76,0); } }
 .q.flash { animation: qflash 1.2s ease; }
 .merge-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; max-height: 50vh; overflow-y: auto; }
+/* 애매한 이름 고르기 */
+.pick-box { background: #fff7e3; border: 1px solid #f0d99a; border-radius: 14px; padding: 10px 12px; margin: 8px 0; }
+.pick-head { font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+.pick-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px dashed #ecd9a6; }
+.pick-row:first-of-type { border-top: 0; }
+.pick-arrow { color: var(--muted); }
+.pick { min-height: 34px; height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: #fffaf0; font-size: 13px; }
+.pick.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.pick small { opacity: .7; font-size: 11px; }
+.pp.warn { background: #fff3d6; }
+.gsearch.gs-inline .gs-bar input#mgFind { outline: none; }
