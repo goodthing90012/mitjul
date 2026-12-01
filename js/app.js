@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.28.0';
+const APP_VERSION = '1.28.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -467,7 +467,6 @@ function renderToday(quotes) {
   const sorted = [...pool].sort((a, b) => (a.id < b.id ? -1 : 1));
   state.todayQ = sorted[seed % sorted.length];
   btn.hidden = false;
-  btn.style.right = 16 + ($('#fab').offsetWidth || 128) + 10 + 'px'; // 책 꽂기 바로 왼쪽
 }
 function todaySheet() {
   const q = state.todayQ;
