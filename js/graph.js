@@ -488,7 +488,9 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     });
   }
   function placeLabels() {
-    const boxes = [...nodes.values()].map((n) => ({ x0: n.x - n.bw / 2 - 2, x1: n.x + n.bw / 2 + 2, y0: n.y - NODE_R - 2, y1: n.y - NODE_R + n.bh }));
+    // 인물(원+이름) 둘레에 여유를 둬서 이름표가 이름에 딱 붙지 않게
+    const M = 4;
+    const boxes = [...nodes.values()].map((n) => ({ x0: n.x - n.bw / 2 - M, x1: n.x + n.bw / 2 + M, y0: n.y - NODE_R - M, y1: n.y - NODE_R + n.bh + M / 2 }));
     const hit = (b) => boxes.some((o) => b.x0 < o.x1 && b.x1 > o.x0 && b.y0 < o.y1 && b.y1 > o.y0);
     const list = edges.filter((e) => e._lg && (!focus || e.from === focus || e.to === focus))
       .map((e) => { const a = nodes.get(e.from); const b = nodes.get(e.to); return { e, a, b, len: Math.hypot(b.x - a.x, b.y - a.y) }; })
@@ -496,9 +498,9 @@ export function createGraph(canvas, { onNodeTap, onLink, onEmptyDoubleTap, onSpo
     for (const e of edges) if (e._lg) e._vis = false;
     for (const { e, a: a0, b: b0 } of list) {
       const a = focus && e.to === focus ? b0 : a0; const b = focus && e.to === focus ? a0 : b0;
-      const tw = labelW(e) + 14; const hh = labelH(e) / 2 + 2;
+      const tw = labelW(e) + 16; const hh = labelH(e) / 2 + 3;
       let pick = null;
-      for (const t of [0.5, 0.42, 0.58, 0.35, 0.65, 0.28, 0.72]) {
+      for (const t of [0.5, 0.44, 0.56, 0.38, 0.62, 0.32, 0.68, 0.26, 0.74]) {
         const x = a.x + (b.x - a.x) * t; const y = a.y + (b.y - a.y) * t;
         const box = { x0: x - tw / 2, x1: x + tw / 2, y0: y - hh, y1: y + hh };
         if (hit(box)) continue;

@@ -623,3 +623,11 @@ input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: te
 .rr-quick { flex-wrap: wrap; overflow: visible; }
 .pchips.one { max-height: 148px; overflow-y: auto; margin-bottom: 6px; }
 input::-webkit-calendar-picker-indicator { display: none !important; }
+/* 사건 관계 가리기 추천 */
+.ev-box .ev-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.ev-box .ev-row em { color: var(--muted); font-style: normal; margin-left: 4px; }
+.ev-box .ev-row input.switch { -webkit-appearance: none; appearance: none; flex: none; width: 40px; height: 24px; min-height: 0; padding: 0; margin: 0; border: 0; border-radius: 12px; background: #d9d0c3; position: relative; transition: background .2s; }
+.ev-box .ev-row input.switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.25); transition: transform .2s; }
+.ev-box .ev-row input.switch:checked { background: var(--ink); }
+.ev-box .ev-row input.switch:checked::after { transform: translateX(16px); }
+.ev-box .btn-row { margin-top: 8px; }

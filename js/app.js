@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.32.1';
+const APP_VERSION = '1.33.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1077,6 +1077,7 @@ function renderPeople() {
   const chapterBar = '';
   const bindHidden = () => {
     bindSpoilerBox(document);
+    bindEventSuggest(document);
     $('#openAll') && ($('#openAll').onclick = () => revealAll());
     $$('[data-open-rel]').forEach((b) => (b.onclick = () => revealRelation(b.dataset.openRel)));
     $$('.hidden-box [data-reveal]').forEach((b) => (b.onclick = () => revealPerson(b.dataset.reveal)));
@@ -1108,6 +1109,7 @@ function renderPeople() {
     <h4 class="sec">인물 ${sel === 'people' ? `<small>전체 ${people.length + hiddenPeople.length}명 · 쪽수와 상관없이 모두 보여요</small>` : ''}${!sel ? '<button class="link sec-act" id="selPeople" type="button">선택 삭제</button>' : ''}</h4>
     <div class="people ${sel === 'people' ? 'selecting' : ''}">${(sel === 'people' ? people : people.filter((p) => (p.firstPage || 0) <= page)).map((p) => personCard(p, page, null, sel === 'people' ? state.sel.has(p.id) : undefined)).join('') || '<div class="empty small">이 쪽까지 나온 인물이 없어요</div>'}${sel === 'people' ? hiddenPeople.map((p) => `<div class="pcard ${state.sel.has(p.id) ? 'picked' : ''}" data-pid="${p.id}"><span class="ck ${state.sel.has(p.id) ? 'on' : ''}"></span><div class="pc-main"><div class="pc-name">??? <small class="muted">가려진 인물</small></div></div></div>`).join('') : ''}</div>
     ${sel ? '' : hiddenBox}
+    ${sel ? '' : eventSuggestHtml()}
     ${sel ? '' : spoilerBoxHtml()}
     ${sel === 'people' ? '' : `<h4 class="sec">관계 ${sel === 'rels' ? `<small>전체 ${relations.length + hiddenRels.length}개</small>` : ''}${!sel && (relations.length || hiddenRels.length) ? '<button class="link sec-act" id="selRels" type="button">선택 삭제</button>' : ''}</h4>
     <div class="rels ${sel === 'rels' ? 'selecting' : ''}">${sel === 'rels' ? hiddenRels.map((r) => `<button class="rel ${state.sel.has(r.id) ? 'picked' : ''}" data-rid="${r.id}"><span class="ck ${state.sel.has(r.id) ? 'on' : ''}"></span>??? <small class="muted">가려진 관계</small></button>`).join('') : ''}${(sel === 'rels' ? relations : relations.filter((r) => (r.page || 0) <= page)).slice().sort((a, b) => (a.page || 0) - (b.page || 0)).map((r) => {
@@ -1335,6 +1337,37 @@ function graphHandlers(after) {
   };
 }
 // 스포 관계 목록: 관계도 아래 표로 모아서 '일어났어요'로 열기 (만난 두 사람 사이만)
+// 이미 넣은 관계 중 사건 같은 것: 가릴지 골라달라고 한 번 물어봄
+function eventCandidates() {
+  const { relations, people, book } = state.current;
+  const skip = new Set(book.eventSkip || []);
+  const nm = (id) => people.find((p) => p.id === id)?.name;
+  return relations.filter((r) => !r.spoiler && !skip.has(r.id) && isEventLabel(r.label) && nm(r.from) && nm(r.to));
+}
+function eventSuggestHtml() {
+  const list = eventCandidates();
+  if (!list.length) return '';
+  const nm = (id) => state.current.people.find((p) => p.id === id)?.name;
+  return `<div class="hidden-box ev-box">
+    <div class="hb-head">🙈 사건 같은 관계 ${list.length}개 · 가릴까요?</div>
+    <p class="hint">약혼·결혼·청혼처럼 이야기가 진행돼야 일어나는 관계예요. 가리면 관계도에 <b>🙈 ?</b>로 보이고, 그 일이 일어나면 <b>일어났어요</b>로 열어요. 가리지 않을 건 체크를 빼세요.</p>
+    ${list.map((r) => `<label class="ev-row"><input type="checkbox" class="switch" data-ev="${r.id}" checked><span>${esc(nm(r.from))} — ${esc(nm(r.to))} <em>${esc(r.label)}</em></span></label>`).join('')}
+    <div class="btn-row"><button class="ghost" id="evSkip" type="button">괜찮아요</button><button class="primary" id="evHide" type="button">고른 것 가리기</button></div>
+  </div>`;
+}
+function bindEventSuggest(root) {
+  if (!$('#evHide', root)) return;
+  const done = async (hideIds) => {
+    const list = eventCandidates();
+    for (const r of list) if (hideIds.has(r.id)) await db.put('relations', { ...state.current.allRelations.find((x) => x.id === r.id), spoiler: true });
+    const book = { ...state.current.book, eventSkip: [...new Set([...(state.current.book.eventSkip || []), ...list.filter((r) => !hideIds.has(r.id)).map((r) => r.id)])] };
+    await db.put('books', book);
+    await afterChange();
+    toast(hideIds.size ? `관계 ${hideIds.size}개를 🙈 가렸어요` : '그대로 둘게요');
+  };
+  $('#evHide', root).onclick = () => done(new Set($$('[data-ev]', root).filter((c) => c.checked).map((c) => c.dataset.ev)));
+  $('#evSkip', root).onclick = () => done(new Set());
+}
 function spoilerBoxHtml() {
   const { relations, people } = state.current;
   const nm = (id) => people.find((p) => p.id === id)?.name;
@@ -1388,11 +1421,12 @@ function quickRelSheet(a, b, after) {
     $$('.kind-grid button', body).forEach((x) => x.classList.toggle('suggest', x.dataset.k === g));
   };
   $$('.kind-grid button', body).forEach((btn) => (btn.onclick = async () => {
-    await db.put('relations', { id: uid(), bookId: state.current.book.id, from: a.id, to: b.id, kind: btn.dataset.k, label: label.value.trim(), page: +$('#qrPage', body).value || 0, createdAt: Date.now() });
+    const lb = label.value.trim();
+    await db.put('relations', { id: uid(), bookId: state.current.book.id, from: a.id, to: b.id, kind: btn.dataset.k, label: lb, page: +$('#qrPage', body).value || 0, createdAt: Date.now(), ...(isEventLabel(lb) ? { spoiler: true } : {}) });
     await afterChange();
     await closeTop();
     after?.();
-    toast(`${a.name} — ${b.name} 이었어요`);
+    toast(`${a.name} — ${b.name} 이었어요${isEventLabel(lb) ? ' · 사건이라 🙈 가렸어요' : ''}`);
   }));
 }
 
@@ -1499,8 +1533,8 @@ async function applyPeoplePlan(plan, { dry = false, hide = false, choices = new 
       if (a === b) { out.push({ ok: false, text: it.raw, why: '같은 사람이에요' }); continue; }
       const kind = it.kind || guessKind(it.label);
       const dup = [...rels, ...newRels].some((r) => ((r.from === a.id && r.to === b.id) || (r.from === b.id && r.to === a.id)) && r.kind === kind && (r.label || '') === (it.label || '') && (r.page || 0) === (it.page || 0));
-      if (!dup) newRels.push({ id: uid(), bookId, from: a.id, to: b.id, kind, label: it.label || '', page: it.page || 0, createdAt: t++, ...(hide ? { hidden: true, seq: relSeq++ } : {}), ...(it.spoiler ? { spoiler: true } : {}) });
-      out.push({ ok: true, text: `${a.name} — ${b.name}`, sub: `${REL_KINDS[kind].label}${it.label ? ' · ' + it.label : ''}${it.page ? ' · p.' + it.page : ''}${dup ? ' (이미 있음)' : ''}`, kind });
+      if (!dup) newRels.push({ id: uid(), bookId, from: a.id, to: b.id, kind, label: it.label || '', page: it.page || 0, createdAt: t++, ...(hide ? { hidden: true, seq: relSeq++ } : {}), ...(it.spoiler || isEventLabel(it.label) ? { spoiler: true } : {}) });
+      out.push({ ok: true, text: `${a.name} — ${b.name}`, sub: `${REL_KINDS[kind].label}${it.label ? ' · ' + it.label : ''}${it.spoiler || isEventLabel(it.label) ? ' · 🙈 사건이라 가려요' : ''}${it.page ? ' · p.' + it.page : ''}${dup ? ' (이미 있음)' : ''}`, kind });
     } else if (it.type === 'alias') {
       const p = get(it.name, it.page);
       if (!p.aliases.some((x) => normalizeName(x.name) === normalizeName(it.alias)) && normalizeName(p.name) !== normalizeName(it.alias)) {
@@ -1720,6 +1754,11 @@ function aliasRow(a = {}) {
   </div>`;
 }
 
+// 사건 관계(청혼·약혼·결혼·도피·죽음…)는 이야기가 진행돼야 일어나니 기본으로 가림. '바라는 정혼'처럼 바람·계획은 제외
+const EVENT_RE = /청혼|구혼|약혼|파혼|결혼|재혼|이혼|거절|도피|도망|가출|사랑의\s*도피|죽음|사망|살해|죽임|배신|이별|임신|출산|납치|고백|유혹|결투|상속받/;
+const NOT_EVENT_RE = /바라|원하|희망|계획|소문|기대|강요|주선/;
+function isEventLabel(label) { const t = String(label || ''); return EVENT_RE.test(t) && !NOT_EVENT_RE.test(t); }
+
 // 인물 시트 안에서 관계·가족을 바로 잇기
 const REL_QUICK = [
   { t: '부모', kind: 'family', label: '부모·자식', role: 'parent' },
@@ -1741,7 +1780,7 @@ function personRelsHtml(p) {
     const other = nm(r.from === p.id ? r.to : r.from);
     const k = REL_KINDS[r.kind] || REL_KINDS.etc;
     const lab = r.spoiler ? '🙈 ?' : r.label === '부모·자식' ? (r.to === p.id ? '부모' : '자녀') : r.label || k.label;
-    return `<button type="button" class="prel" data-open-rel="${r.id}" style="--rc:${k.color}"><i></i>${esc(other)}<small>${esc(lab)}</small></button>`;
+    return `<button type="button" class="prel" data-prel="${r.id}" style="--rc:${k.color}"><i></i>${esc(other)}<small>${esc(lab)}</small></button>`;
   }).join('')}</div>`;
 }
 function relRowHtml(selfId) {
@@ -1784,7 +1823,7 @@ async function saveRelRows(p, rows) {
   const page = currentReadPage() || 0;
   const out = [];
   const has = (a, b, label) => [...existing, ...out].some((r) => r.label === label && ((r.from === a && r.to === b) || (r.from === b && r.to === a)));
-  const link = (a, b, kind, label) => { if (a && b && a !== b && !has(a, b, label)) out.push({ id: uid(), bookId, from: a, to: b, kind, label, page, createdAt: Date.now() + out.length }); };
+  const link = (a, b, kind, label) => { if (a && b && a !== b && !has(a, b, label)) out.push({ id: uid(), bookId, from: a, to: b, kind, label, page, createdAt: Date.now() + out.length, ...(isEventLabel(label) ? { spoiler: true } : {}) }); };
   let made = 0; let revealed = 0;
   const items = [];
   for (const row of rows) {
@@ -1816,7 +1855,7 @@ async function saveRelRows(p, rows) {
     if (q?.role === 'spouse') for (const k of rel((r) => r.label === '부모·자식' && r.from === p.id).map((r) => r.to)) link(o.id, k, 'family', '부모·자식');
   }
   for (const r of out) await db.put('relations', r);
-  return { rels: out.length, people: made, revealed };
+  return { rels: out.length, people: made, revealed, hid: out.filter((r) => r.spoiler).length };
 }
 
 function personSheet(p) {
@@ -1872,8 +1911,8 @@ function personSheet(p) {
   const addRelRow = () => { rels.insertAdjacentHTML('beforeend', relRowHtml(p.id)); bindRelRow(rels.lastElementChild); };
   $('#pAddRel', body).onclick = () => { addRelRow(); $('.rr-name', rels.lastElementChild).focus(); };
   if (isNew) addRelRow();
-  $$('[data-open-rel]', body).forEach((b) => (b.onclick = async () => {
-    const r = state.current.relations.find((x) => x.id === b.dataset.openRel);
+  $$('[data-prel]', body).forEach((b) => (b.onclick = async () => {
+    const r = state.current.relations.find((x) => x.id === b.dataset.prel);
     if (!r) return;
     await closeTop();
     if (r.spoiler) spoilerRelSheet(r.id, renderPeople); else relationSheet(r);
@@ -1894,7 +1933,7 @@ function personSheet(p) {
       const made = await saveRelRows({ ...ex, hidden: false }, $$('.rel-row', rels));
       await afterChange();
       await closeTop();
-      toast(made.rels ? `${ex.name}에게 관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}` : `${ex.name}은(는) 이미 있어요`);
+      toast(made.rels ? `${ex.name}에게 관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}${made.hid ? ` · 사건 ${made.hid}개는 🙈 가렸어요` : ''}` : `${ex.name}은(는) 이미 있어요`);
       return;
     }
     p.name = $('#pName', body).value.trim();
@@ -1914,7 +1953,7 @@ function personSheet(p) {
     const made = await saveRelRows(p, $$('.rel-row', rels));
     await afterChange();
     await closeTop();
-    if (made.rels) toast(`관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}`);
+    if (made.rels) toast(`관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}${made.hid ? ` · 사건 ${made.hid}개는 🙈 가렸어요` : ''}`);
   };
   $('#pDel', body) && ($('#pDel', body).onclick = async () => {
     if (!confirm(`${p.name}을(를) 지울까요? 이 인물의 관계도 함께 지워져요.`)) return;
@@ -1926,18 +1965,13 @@ function personSheet(p) {
 
 function relationSheet(r) {
   const { people } = state.current;
-  if (people.length < 2) { toast('인물을 두 명 이상 먼저 추가해 주세요'); return; }
-  const isNew = !r;
-  r = r ? { ...r } : { id: uid(), bookId: state.current.book.id, from: people[0].id, to: people[1].id, kind: 'family', label: '', page: 0, createdAt: Date.now() };
+  if (!r) return;
+  r = { ...r };
   const opts = (sel) => people.map((p) => `<option value="${p.id}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('');
   const body = openSheet(`
-    <h3>${isNew ? '관계 추가' : '관계 편집'}</h3>
-    ${isNew ? `
-      <div class="field-title">누구와</div><select id="rA" hidden>${opts(r.from)}</select><div class="pchips one" data-for="rA"></div>
-      <div class="field-title">누구누구 <small>여러 명 골라도 돼요 · 같은 관계로 한 번에 이어져요</small></div>
-      <div class="pchips" id="rBs"></div>`
-    : `<div class="field-title">인물 A</div><select id="rA" hidden>${opts(r.from)}</select><div class="pchips one" data-for="rA"></div>
-      <div class="field-title">인물 B</div><select id="rB" hidden>${opts(r.to)}</select><div class="pchips one" data-for="rB"></div>`}
+    <h3>관계 편집</h3>
+    <div class="field-title">인물 A</div><select id="rA" hidden>${opts(r.from)}</select><div class="pchips one" data-for="rA"></div>
+    <div class="field-title">인물 B</div><select id="rB" hidden>${opts(r.to)}</select><div class="pchips one" data-for="rB"></div>
     <label>종류<div class="seg" id="rKind">${Object.entries(REL_KINDS).map(([k, v]) => `<button type="button" data-k="${k}" class="${k === r.kind ? 'on' : ''}" style="--rc:${v.color}">${v.label}</button>`).join('')}</div></label>
     ${r.spoiler ? '<button class="spoil-chip wide" type="button" id="rUnspoil">🙈 관계 이름 보기 <small>스포 주의</small></button>' : ''}
     <div class="grid2" ${r.spoiler ? 'hidden id="rLabelBox"' : ''}>
@@ -1946,18 +1980,15 @@ function relationSheet(r) {
     </div>
     <label class="switch-row"><span class="sw-text"><b>🙈 스포 관계</b><small>사랑의 도피·결혼·죽음 같은 사건이면 켜두세요. 관계도에서 가려졌다가, 일이 일어나면 열어요</small></span><input type="checkbox" class="switch" id="rSpoil" ${r.spoiler ? 'checked' : ''}></label>
     <p class="hint">같은 두 사람이라도 쪽마다 관계를 따로 적으면(친구 → 부부) 슬라이더에 따라 바뀌어 보여요.</p>
-    ${isNew ? '' : '<button class="ghost wide" id="rNext" type="button">🔄 관계가 바뀌었어요 · 다음 단계 보기</button>'}
-    <div class="btn-row">${isNew ? '' : '<button class="danger" id="rDel">삭제</button>'}<button class="primary" id="rSave">저장</button></div>`);
+    <button class="ghost wide" id="rNext" type="button">🔄 관계가 바뀌었어요 · 다음 단계 보기</button>
+    <div class="btn-row"><button class="danger" id="rDel">삭제</button><button class="primary" id="rSave">저장</button></div>`);
+  // 관계 이름을 사건(약혼·결혼…)으로 바꾸면 스포 스위치를 켜줌 (직접 만진 뒤엔 그대로)
+  let swTouched = false;
+  $('#rSpoil', body).onchange = () => { swTouched = true; };
+  $('#rLabel', body).oninput = (e) => { if (!swTouched && isEventLabel(e.target.value)) $('#rSpoil', body).checked = true; };
   $('#rUnspoil', body) && ($('#rUnspoil', body).onclick = () => { $('#rUnspoil', body).remove(); $('#rLabelBox', body).hidden = false; });
   $('#rNext', body) && ($('#rNext', body).onclick = async () => { if (await nextStage(r)) await closeTop(); });
   $$('#rKind button', body).forEach((b) => (b.onclick = () => { $$('#rKind button', body).forEach((x) => x.classList.remove('on')); b.classList.add('on'); r.kind = b.dataset.k; }));
-  const picked = new Set();
-  const drawChips = () => {
-    const a = $('#rA', body).value;
-    [...picked].forEach((id) => { if (id === a) picked.delete(id); });
-    $('#rBs', body).innerHTML = people.filter((p) => p.id !== a).map((p) => `<button type="button" class="pchip ${picked.has(p.id) ? 'on' : ''}" data-id="${p.id}"><i style="background:${familyColor(p.family)}"></i>${esc(p.name)}</button>`).join('');
-    $$('#rBs .pchip', body).forEach((c) => (c.onclick = () => { picked.has(c.dataset.id) ? picked.delete(c.dataset.id) : picked.add(c.dataset.id); drawChips(); }));
-  };
   // 숨은 select 대신 칩으로 한 명 고르기 (A와 B는 서로 겹치지 않게)
   const drawOne = () => $$('.pchips.one', body).forEach((box) => {
     const sel = $('#' + box.dataset.for, body);
@@ -1966,33 +1997,22 @@ function relationSheet(r) {
     $$('.pchip', box).forEach((c) => (c.onclick = () => { sel.value = c.dataset.id; sel.onchange?.(); drawOne(); }));
   });
   drawOne();
-  if (isNew) { drawChips(); $('#rA', body).onchange = drawChips; }
   $('#rSave', body).onclick = async () => {
     const label = $('#rLabel', body).value.trim();
     const page = +$('#rPage', body).value || 0;
-    if (isNew) {
-      if (!picked.size) { toast('이어줄 인물을 한 명 이상 골라주세요'); return; }
-      const from = $('#rA', body).value;
-      let i = 0;
-      for (const to of picked) {
-        await db.put('relations', { id: uid(), bookId: r.bookId, from, to, kind: r.kind, label, page, createdAt: Date.now() + i++, ...($('#rSpoil', body).checked ? { spoiler: true } : {}) });
-      }
-      if (picked.size > 1) toast(`${picked.size}명과 한 번에 이었어요`);
-    } else {
-      r.from = $('#rA', body).value; r.to = $('#rB', body).value;
-      if (r.from === r.to) { toast('서로 다른 두 사람을 골라주세요'); return; }
-      r.label = label; r.page = page; r.spoiler = $('#rSpoil', body).checked;
-      await db.put('relations', r);
-    }
+    r.from = $('#rA', body).value; r.to = $('#rB', body).value;
+    if (r.from === r.to) { toast('서로 다른 두 사람을 골라주세요'); return; }
+    r.label = label; r.page = page; r.spoiler = $('#rSpoil', body).checked;
+    await db.put('relations', r);
     await afterChange();
     await closeTop();
     if (page && state.graphPage != null && page > state.graphPage) toast(`p.${page}에 드러난 관계라, 슬라이더를 p.${page} 뒤로 옮기면 보여요`);
   };
-  $('#rDel', body) && ($('#rDel', body).onclick = async () => {
+  $('#rDel', body).onclick = async () => {
     await db.del('relations', r.id);
     await afterChange();
     await closeTop();
-  });
+  };
 }
 
 
@@ -2459,7 +2479,7 @@ async function underlineSheet(file, onUse, onPage) {
     out.width = Math.round(cv.width * k);
     out.height = Math.round((y1 - y0) * k);
     out.getContext('2d').drawImage(cv, 0, y0, cv.width, y1 - y0, 0, 0, out.width, out.height);
-    onUse(out.toDataURL('image/jpeg', 0.82));
+    onUse(smallImage(out));
     const full = fitForOcr(src);
     const c = crop;
     await closeTop();
@@ -2973,6 +2993,11 @@ function reloadWhenIdle() {
   idleWatch.observe($('#sheetRoot'), { childList: true });
 }
 
+// 사진 밑줄은 되도록 작게: WebP(지원하면) 아니면 JPEG
+function smallImage(canvas) {
+  const w = canvas.toDataURL('image/webp', 0.78);
+  return w.startsWith('data:image/webp') ? w : canvas.toDataURL('image/jpeg', 0.8);
+}
 function settingsSheet() {
   const body = openSheet(`
     <h3>설정</h3>
@@ -2983,6 +3008,7 @@ function settingsSheet() {
     <h4 class="sec">백업</h4>
     <p class="hint">기록은 이 기기의 브라우저에만 저장돼요. 기기를 바꾸거나 브라우저 데이터를 지우기 전에 꼭 내보내 두세요.</p>
     <div class="btn-row"><button class="ghost" id="bExport">내보내기</button><label class="ghost">불러오기<input type="file" accept="application/json,.json" id="bImport" hidden></label></div>
+    <p class="hint" id="bSize"></p>
     <h4 class="sec">앱 업데이트</h4>
     ${state.hasUpdate
       ? '<p class="hint"><b class="upd-new">● 새 버전이 나왔어요.</b> 창을 닫으면 자동으로 바뀌어요. 지금 받으려면 눌러주세요. 기록은 지워지지 않아요.</p><button class="primary wide" id="appReload" style="width:100%">새 버전 받기</button>'
@@ -3006,15 +3032,26 @@ function settingsSheet() {
     try { localStorage.setItem('kakaoKey', $('#kKey', body).value.trim()); } catch {}
     toast('저장했어요');
   };
-  $('#bExport', body).onclick = async () => {
+  // 백업 크기 안내: 사진 밑줄이 많으면 사진 빼고 가볍게도 내보낼 수 있게
+  db.exportAll().then((d) => {
+    const all = JSON.stringify(d).length; const pics = d.quotes.filter((q) => q.image);
+    const picBytes = pics.reduce((n, q) => n + q.image.length, 0);
+    const mb = (n) => (n / 1048576).toFixed(n > 10485760 ? 0 : 1);
+    if (!$('#bSize', body)) return;
+    $('#bSize', body).innerHTML = `백업 크기 약 ${mb(all)}MB${pics.length ? ` · 사진 밑줄 ${pics.length}개가 ${mb(picBytes)}MB` : ''}${picBytes > 5 * 1048576 ? ' <button class="link" id="bExportLite" type="button">사진 빼고 가볍게 내보내기</button>' : ''}`;
+    $('#bExportLite', body) && ($('#bExportLite', body).onclick = () => doExport(true));
+  }).catch(() => {});
+  const doExport = async (lite) => {
     const data = await db.exportAll();
+    if (lite) data.quotes = data.quotes.map(({ image, ...q }) => q);
     const blob = new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `밑줄서재-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `밑줄서재-${new Date().toISOString().slice(0, 10)}${lite ? '-사진제외' : ''}.json`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
+  $('#bExport', body).onclick = () => doExport(false);
   $('#bImport', body).onchange = async (e) => {
     const f = e.target.files?.[0];
     if (!f) return;
