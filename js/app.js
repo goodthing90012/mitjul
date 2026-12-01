@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.30.1';
+const APP_VERSION = '1.30.2';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1057,7 +1057,8 @@ function renderPeople() {
   const { book, quotes, people, relations } = state.current;
   const pages = bookPages(book, quotes);
   const maxP = Math.max(pages, ...people.map((p) => p.firstPage || 0), ...relations.map((r) => r.page || 0));
-  if (state.graphPage == null) state.graphPage = maxP;
+  // 슬라이더가 끝(전체 보기)에 있었으면, 더 뒤 쪽의 관계·인물이 생겨도 계속 끝을 따라감
+  if (state.graphPage == null || (state.graphMax != null && state.graphPage >= state.graphMax)) state.graphPage = maxP;
   state.graphMax = maxP;
   const page = Math.min(state.graphPage, maxP);
   const body = $('#tabBody');
@@ -1296,12 +1297,18 @@ function graphSheet(maxP) {
       <label><b id="bigLabel">p.${state.graphPage}</b>까지 보기</label>
       <input type="range" id="bigSlider" min="0" max="${maxP}" value="${state.graphPage}">
     </div>
-    <div id="bigSpoil">${spoilerBoxHtml()}</div>`, { full: true, onClose: () => { g?.destroy(); if (state.current && state.tab === 'people') renderPeople(); } });
+    <div id="bigSpoil">${spoilerBoxHtml()}</div>`, { full: true, onClose: () => { state.bigRefresh = null; g?.destroy(); if (state.current && state.tab === 'people') renderPeople(); } });
   requestAnimationFrame(() => {
     const refresh = () => {
       g?.setData(state.current.people, state.current.relations, state.graphPage);
       $('#bigSpoil', body).innerHTML = spoilerBoxHtml();
       bindSpoilerBox($('#bigSpoil', body), refresh);
+    };
+    state.bigRefresh = () => {
+      const sl = $('#bigSlider', body);
+      if (sl && +sl.max < state.graphMax) sl.max = state.graphMax;
+      if (sl) { sl.value = state.graphPage; $('#bigLabel', body).textContent = `p.${state.graphPage}`; }
+      refresh();
     };
     g = createGraph($('#graphBig', body), { ...graphHandlers(refresh), zoomable: true });
     g.setData(people, relations, state.graphPage);
@@ -1858,6 +1865,7 @@ function relationSheet(r) {
     }
     await afterChange();
     await closeTop();
+    if (page && state.graphPage != null && page > state.graphPage) toast(`p.${page}에 드러난 관계라, 슬라이더를 p.${page} 뒤로 옮기면 보여요`);
   };
   $('#rDel', body) && ($('#rDel', body).onclick = async () => {
     await db.del('relations', r.id);
@@ -1950,6 +1958,7 @@ async function afterChange() {
   await loadCurrent(state.current.book.id);
   renderPanel();
   refreshPages();
+  state.bigRefresh?.(); // 크게 보기 관계도가 열려 있으면 거기도 바로 반영
 }
 
 /* ================= 글귀 ================= */
