@@ -528,19 +528,9 @@ textarea.desc-area[hidden] { display: none; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* 오늘의 한 줄 ✨ 버튼 (책 꽂기 왼쪽) + 카드 */
-/* 오늘의 한 줄: '책 꽂기' 위에 얹힌 금박 책갈피 느낌의 알약 버튼 */
-#todayBtn { position: fixed; z-index: 5; right: 16px; bottom: calc(var(--safe-b) + 18px + 52px + 10px);
-  display: inline-flex; align-items: center; gap: 8px; height: 44px; min-height: 44px; padding: 0 18px 0 14px; border-radius: 22px;
-  border: 1px solid rgba(201, 162, 74, .55); background: linear-gradient(135deg, #fffaf0 0%, #f6ecd6 100%);
-  box-shadow: 0 6px 18px rgba(43, 38, 34, .25), inset 0 1px 0 rgba(255, 255, 255, .8); cursor: pointer; }
-#todayBtn .tb-text { font-family: var(--serif); font-weight: 700; font-size: 16px; letter-spacing: .02em; line-height: 1;
-  background: linear-gradient(100deg, #6b4a12 0%, #b8862b 35%, #e9c46a 50%, #b8862b 65%, #6b4a12 100%); background-size: 220% 100%;
-  -webkit-background-clip: text; background-clip: text; color: transparent; animation: tbShine 4.5s ease-in-out infinite; }
-#todayBtn .tb-spark { font-size: 15px; color: #c9a24a; line-height: 1; animation: tbTwinkle 2.4s ease-in-out infinite; }
-#todayBtn:active { transform: scale(.97); }
-@keyframes tbShine { 0%, 60% { background-position: 100% 0; } 100% { background-position: -20% 0; } }
-@keyframes tbTwinkle { 0%, 100% { opacity: .55; transform: scale(.85) rotate(0); } 50% { opacity: 1; transform: scale(1.1) rotate(20deg); } }
-@media (prefers-reduced-motion: reduce) { #todayBtn .tb-text, #todayBtn .tb-spark { animation: none; } }
+#todayBtn { position: fixed; z-index: 5; right: 156px; bottom: calc(var(--safe-b) + 18px);
+  width: 52px; height: 52px; min-height: 52px; padding: 0; border-radius: 50%; border: 0; background: rgba(255, 250, 240, .96); font-size: 22px; line-height: 1;
+  box-shadow: 0 6px 18px rgba(43, 38, 34, .3); display: inline-flex; align-items: center; justify-content: center; }
 #todayBtn[hidden] { display: none; }
 .today-card { background: #fffaf0; border-radius: 16px; padding: 18px 18px 14px; margin: 4px 0 16px; box-shadow: 0 2px 10px rgba(0,0,0,.06); }
 .today-card .today-label { font-size: 13px; }
