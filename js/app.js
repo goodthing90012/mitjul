@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.30.0';
+const APP_VERSION = '1.30.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1824,7 +1824,7 @@ function relationSheet(r) {
       <label>관계 이름<input id="rLabel" value="${esc(r.label)}" placeholder="예: 남매, 약혼, 하녀"></label>
       <label>드러난 쪽<input id="rPage" type="number" inputmode="numeric" value="${r.page || ''}"></label>
     </div>
-    <label class="check-row"><input type="checkbox" id="rSpoil" ${r.spoiler ? 'checked' : ''}> 🙈 스포 관계 <small>사랑의 도피·결혼·죽음처럼 사건이면 체크. 관계도에 🙈로 가려지고, 일이 일어나면 열어요</small></label>
+    <label class="switch-row"><span class="sw-text"><b>🙈 스포 관계</b><small>사랑의 도피·결혼·죽음 같은 사건이면 켜두세요. 관계도에서 가려졌다가, 일이 일어나면 열어요</small></span><input type="checkbox" class="switch" id="rSpoil" ${r.spoiler ? 'checked' : ''}></label>
     <p class="hint">같은 두 사람이라도 쪽마다 관계를 따로 적으면(친구 → 부부) 슬라이더에 따라 바뀌어 보여요.</p>
     ${isNew ? '' : '<button class="ghost wide" id="rNext" type="button">🔄 관계가 바뀌었어요 · 다음 단계 보기</button>'}
     <div class="btn-row">${isNew ? '' : '<button class="danger" id="rDel">삭제</button>'}<button class="primary" id="rSave">저장</button></div>`);
