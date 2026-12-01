@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.32.0';
+const APP_VERSION = '1.32.1';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -830,7 +830,7 @@ function linkNames(text, people) {
 }
 
 // 책 패널: 기본은 화면 42% 지점, 펼치면 맨 위까지
-function panelOff() { return Math.round(innerHeight * (innerWidth >= 900 ? 0.44 : 0.42)); }
+function panelOff() { return Math.round(innerHeight * (innerWidth >= 900 ? 0.44 : innerHeight < 720 ? 0.34 : 0.42)); } // 작은 화면은 목록 자리를 더
 function setPanel(expanded) {
   const panel = $('#bookPanel');
   panel.classList.toggle('expanded', expanded);
@@ -1746,7 +1746,7 @@ function personRelsHtml(p) {
 }
 function relRowHtml(selfId) {
   return `<div class="rel-row" data-self="${selfId}">
-    <div class="rr-top"><input class="rr-name" placeholder="누구와" autocomplete="off"><input class="rr-label" placeholder="어떤 사이 (예: 언니)"><button class="al-del" type="button" aria-label="빼기">✕</button></div>
+    <div class="rr-top"><input class="rr-name" placeholder="누구와" autocomplete="off"><input class="rr-label" placeholder="어떤 사이"><button class="al-del" type="button" aria-label="빼기">✕</button></div>
     <div class="rr-sug"></div>
     <div class="rr-quick">${REL_QUICK.map((q, i) => `<button type="button" class="rq" data-q="${i}">${q.t}</button>`).join('')}</div>
   </div>`;
