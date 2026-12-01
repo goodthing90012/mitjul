@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.28.6';
+const APP_VERSION = '1.28.7';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1135,16 +1135,22 @@ function attachGraphSearch(box, getGraph, onChange, inline) {
     if (nq.length < 2) return [];
     const out = [];
     for (const p of state.current.hiddenPeople || []) {
-      for (const n of [p.name, ...(p.aliases || []).map((a) => a.name)]) {
-        if (!n) continue;
+      const names = [p.name, ...(p.aliases || []).map((a) => a.name)].filter(Boolean);
+      let hit = null;
+      for (const n of names) {
         const i = n.toLowerCase().indexOf(nq);
         if (i < 0) continue;
-        const masked = [...n].map((ch, k) => (k >= i && k < i + nq.length) || ch === ' ' ? ch : '○').join('');
-        out.push({ p, masked });
+        hit = { p, masked: [...n].map((ch, k) => (k >= i && k < i + nq.length) || ch === ' ' ? ch : '○').join('') };
         break;
       }
+      // 표기가 달라도(루커스/루카스) 찾기. 스포 방지로 글자는 전부 가리고 '비슷한 이름'만 알려줌
+      if (!hit) {
+        const n = names.find((x) => similar(nq, x));
+        if (n) hit = { p, masked: [...n].map((ch) => (ch === ' ' ? ' ' : '○')).join(''), similar: true };
+      }
+      if (hit) out.push(hit);
     }
-    return out.slice(0, 5);
+    return out.sort((a, b) => !!a.similar - !!b.similar).slice(0, 5);
   };
   const show = () => {
     const q = inp.value.trim();
@@ -1152,7 +1158,7 @@ function attachGraphSearch(box, getGraph, onChange, inline) {
     const hid = q ? hiddenHits(q) : [];
     list.innerHTML = q
       ? res.map(({ p, hit }, i) => `<button type="button" class="gs-item" data-i="${i}"><b>${esc(p.name)}</b>${hit?.similar ? `<small>비슷한 이름${hit.kind !== '대표 이름' ? ` · ${esc(hit.name)}` : ''}</small>` : hit && hit.kind !== '대표 이름' ? `<small>${esc(hit.name)} · ${esc(hit.kind)}</small>` : ''}</button>`).join('') +
-        hid.map(({ p, masked }) => `<div class="gs-hidden"><b>${esc(masked)}</b> 아직 안 만난 인물 <button type="button" class="mini" data-reveal="${p.id}">만났어요</button></div>`).join('') ||
+        hid.map(({ p, masked, similar: sim }) => `<div class="gs-hidden"><b>${esc(masked)}</b> ${(state.current.hiddenPeople || []).indexOf(p) + 1}번째로 만날 인물${sim ? ' · 비슷한 이름' : ''} <button type="button" class="mini" data-reveal="${p.id}">만났어요</button></div>`).join('') ||
         '<div class="gs-none">이 쪽까지는 그런 이름이 없어요</div>'
       : '';
     $$('.gs-item', list).forEach((b) => (b.onclick = () => pick(res[+b.dataset.i])));
