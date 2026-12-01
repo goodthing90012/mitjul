@@ -9,7 +9,6 @@ export const ROWS = [
 const ROW_H = 2.95;
 const BOARD = 0.12;
 const CASE_D = 1.9;
-const FLOOR_PAD = 0.45; // 처음 화면에서 책장 아래 바닥을 조금 더 보여서, 맨 아래 명찰이 아래 버튼에 가리지 않게
 const FLAG_COLORS = ['#f2c94c', '#f28b82', '#81c995', '#8ab4f8', '#fdd663', '#c58af9'];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -341,7 +340,7 @@ export class Shelf {
   _fitCam(reset) {
     const tan = this._tan();
     const { H } = this.cam;
-    const fit = (H / 2 + 0.45 + FLOOR_PAD) / tan; // 위 여유 + 아래 받침대 + 아래 버튼 자리
+    const fit = (H / 2 + 0.45) / tan; // 위 여유 + 아래 받침대까지
     this.cam.fitDist = fit;
     // 두 손가락으로 줄이면 책장 벽 전체까지 볼 수 있게
     const wallDist = (this.cam.W / 2 + 0.6) / (tan * this.camera.aspect);
@@ -349,7 +348,7 @@ export class Shelf {
     this.cam.minDist = Math.min(fit, 4.2);
     if (reset) {
       this.cam.dist = fit;
-      this.cam.y = H / 2 - 0.15 - FLOOR_PAD;
+      this.cam.y = H / 2 - 0.15;
       this.cam.x = -9999;
     }
     this._clampCam();
@@ -361,10 +360,9 @@ export class Shelf {
     const visH = 2 * c.dist * tan;
     const visW = visH * this.camera.aspect;
     const bx = Math.max(0, (c.W + 0.6) / 2 - visW / 2);
-    const by = Math.max(0, (c.H + 0.7 + 2 * FLOOR_PAD) / 2 - visH / 2);
+    const by = Math.max(0, (c.H + 0.7) / 2 - visH / 2);
     c.x = clamp(c.x, -bx, bx);
-    const cy0 = c.H / 2 - 0.15 - FLOOR_PAD;
-    c.y = clamp(c.y, cy0 - by, cy0 + by);
+    c.y = clamp(c.y, c.H / 2 - 0.15 - by, c.H / 2 - 0.15 + by);
   }
   _applyCam() {
     // 햇빛(그림자)이 화면을 따라다니게: 오른쪽에 붙은 책장에도 그림자
@@ -448,7 +446,7 @@ export class Shelf {
       const hitP = new THREE.Vector3();
       if (this.raycaster.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 0, 1), -CASE_D / 2), hitP)) {
         const target = this.caseCenters.reduce((a, b) => (Math.abs(b - hitP.x) < Math.abs(a - hitP.x) ? b : a));
-        const from = { ...this.cam }; const toDist = this.cam.fitDist; const toY = this.cam.H / 2 - 0.15 - FLOOR_PAD;
+        const from = { ...this.cam }; const toDist = this.cam.fitDist; const toY = this.cam.H / 2 - 0.15;
         this.busy = true;
         this.tween(600, (p) => {
           this.cam.dist = from.dist + (toDist - from.dist) * p;
