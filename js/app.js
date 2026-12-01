@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.28.5';
+const APP_VERSION = '1.28.6';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -905,15 +905,22 @@ function normalizeName(s) {
 const CHO = 'ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ';
 const JUNG = 'ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ';
 const JONG = ['', 'ㄱ', 'ㄲ', 'ㄳ', 'ㄴ', 'ㄵ', 'ㄶ', 'ㄷ', 'ㄹ', 'ㄺ', 'ㄻ', 'ㄼ', 'ㄽ', 'ㄾ', 'ㄿ', 'ㅀ', 'ㅁ', 'ㅂ', 'ㅄ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅊ', 'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ'];
-const V_SAME = { 'ㅐ': 'ㅔ', 'ㅒ': 'ㅖ', 'ㅗ': 'ㅓ', 'ㅛ': 'ㅕ', 'ㅙ': 'ㅞ', 'ㅚ': 'ㅞ', 'ㅘ': 'ㅝ', 'ㅢ': 'ㅣ' };
+// 외국 이름 표기가 갈리는 소리들을 하나로: 모음(ㅏ·ㅓ·ㅗ / ㅐ·ㅔ / ㅑ·ㅕ·ㅛ / ㅘ·ㅝ / ㅙ·ㅚ·ㅞ / ㅢ·ㅣ),
+// 자음은 예사·거센·된소리를 하나로(ㄱ·ㅋ·ㄲ / ㄷ·ㅌ·ㄸ / ㅂ·ㅍ·ㅃ / ㅈ·ㅊ·ㅉ / ㅅ·ㅆ)
+const V_SAME = { 'ㅏ': 'a', 'ㅓ': 'a', 'ㅗ': 'a', 'ㅐ': 'e', 'ㅔ': 'e', 'ㅒ': 'ye', 'ㅖ': 'ye', 'ㅑ': 'y', 'ㅕ': 'y', 'ㅛ': 'y',
+  'ㅘ': 'w', 'ㅝ': 'w', 'ㅙ': 'we', 'ㅚ': 'we', 'ㅞ': 'we', 'ㅟ': 'wi', 'ㅠ': 'yu', 'ㅜ': 'u', 'ㅢ': 'i', 'ㅣ': 'i' };
+const C_SAME = { 'ㄱ': 'k', 'ㅋ': 'k', 'ㄲ': 'k', 'ㄷ': 't', 'ㅌ': 't', 'ㄸ': 't', 'ㅂ': 'p', 'ㅍ': 'p', 'ㅃ': 'p',
+  'ㅈ': 'c', 'ㅊ': 'c', 'ㅉ': 'c', 'ㅅ': 's', 'ㅆ': 's', 'ㄴ': 'n', 'ㄹ': 'l', 'ㅁ': 'm', 'ㅇ': 'ng', 'ㅎ': 'h',
+  'ㄳ': 'ks', 'ㄵ': 'nc', 'ㄶ': 'n', 'ㄺ': 'lk', 'ㄻ': 'lm', 'ㄼ': 'lp', 'ㄽ': 'ls', 'ㄾ': 'lt', 'ㄿ': 'lp', 'ㅀ': 'l', 'ㅄ': 'ps' };
 function soundKey(str) {
   let out = '';
   for (const ch of normalizeName(str)) {
     const c = ch.charCodeAt(0) - 0xac00;
     if (c >= 0 && c < 11172) {
       const L = CHO[Math.floor(c / 588)]; const V = JUNG[Math.floor((c % 588) / 28)]; const T = JONG[c % 28];
-      out += (L === 'ㅇ' ? '' : L) + (V === 'ㅡ' ? '' : V_SAME[V] || V) + T; // 소리 없는 ㅇ, 약한 모음 ㅡ는 빼기 (가드너=가ㄷ너, 베스=벳)
-    } else if (/[a-z0-9\u3131-\u3163]/.test(ch)) out += V_SAME[ch] || ch;
+      out += (L === 'ㅇ' ? '' : C_SAME[L] || L) + (V === 'ㅡ' ? '' : V_SAME[V] || V) + (T ? C_SAME[T] || T : ''); // 소리 없는 ㅇ, 약한 모음 ㅡ는 빼기
+    } else if (/[a-z0-9]/.test(ch)) out += ch;
+    else if (/[\u3131-\u3163]/.test(ch)) out += C_SAME[ch] || V_SAME[ch] || '';
   }
   return out.replace(/(.)\1+/g, '$1'); // 같은 소리 겹침은 하나로 (다아시 = 다시, 캐롤라인의 ㄹㄹ)
 }
@@ -934,7 +941,7 @@ function similar(query, name) {
   const allow = q.length >= 10 ? 2 : q.length >= 6 ? 1 : 0; // 짧으면 소리가 같아야, 길면 한두 자모 차이까지
   if (nearDist(q, n) <= allow) return true;
   // 뼈대 비교: 약한 모음 ㅣ까지 빼고 맞춰 봄 (가디너 ↔ 가드너). 너무 짧으면 엉뚱한 게 걸려서 4자모 이상만
-  const bone = (k) => k.replace(/ㅣ/g, '').replace(/(.)\1+/g, '$1');
+  const bone = (k) => k.replace(/i/g, '').replace(/(.)\1+/g, '$1');
   const qb = bone(q);
   return qb.length >= 4 && bone(n).includes(qb);
 }
