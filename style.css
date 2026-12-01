@@ -603,3 +603,20 @@ input, textarea, [contenteditable="true"], .selectable { -webkit-user-select: te
 .switch-row input.switch:checked { background: var(--ink); }
 .switch-row input.switch:checked::after { transform: translateX(18px); }
 .switch-row input.switch:focus { outline: none; }
+/* 인물 시트 안 관계·가족 */
+.prel-have { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.prel { min-height: 36px; height: 36px; padding: 0 12px; border-radius: 18px; border: 1px solid var(--line); background: #fffaf0; font-size: 14px; display: inline-flex; align-items: center; gap: 6px; }
+.prel i { width: 9px; height: 9px; border-radius: 50%; background: var(--rc); }
+.prel small { color: var(--muted); }
+.rel-row { border: 1px solid var(--line); border-radius: 14px; padding: 8px; margin-bottom: 8px; background: #fffaf0; }
+.rr-top { display: grid; grid-template-columns: 1fr 1fr 30px; gap: 6px; }
+.sheet .rr-top input { height: 42px; min-height: 42px; margin: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper2); min-width: 0; font-size: 15px; }
+.rr-top .al-del { height: 42px; min-height: 42px; padding: 0; border: 0; background: none; }
+.rr-sug { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); }
+.rr-sug:not(:empty) { margin-top: 6px; }
+.rr-quick { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; scrollbar-width: none; }
+.rr-quick::-webkit-scrollbar { display: none; }
+.rq { flex: none; min-height: 30px; height: 30px; padding: 0 11px; border-radius: 15px; border: 1px solid var(--line); background: var(--paper2); font-size: 13px; }
+.rq.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.p-exist { font-size: 13px; background: #fff3d6; border-radius: 12px; padding: 8px 12px; margin: -4px 0 8px; line-height: 1.5; }
+.p-exist .link { padding: 0 0 0 4px; min-height: 0; height: auto; }

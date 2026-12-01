@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.30.2';
+const APP_VERSION = '1.31.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -874,7 +874,7 @@ function renderPanel() {
   // 아래 버튼은 패널 밖(화면 고정)에 두어 스크롤·전체 화면 전환과 상관없이 항상 바닥에 붙어 있게
   $('#bpActions').innerHTML = state.tab === 'quotes'
     ? `<button class="primary" id="addQuote">＋ 밑줄 긋기</button><button class="ghost" id="addMark">🔖 책갈피</button>`
-    : `<button class="primary" id="addPerson">＋ 인물</button><button class="ghost" id="addRel">＋ 관계</button><button class="ghost" id="addFamily">👪 가족</button>`;
+    : `<button class="primary" id="addPerson">＋ 인물 · 관계</button>`;
 
   const panel = $('#bookPanel');
   bindDrag($('#bpDrag'), panel, (dy, v) => {
@@ -899,8 +899,6 @@ function renderPanel() {
     renderQuotes();
   } else {
     $('#addPerson').onclick = () => personSheet();
-    $('#addRel').onclick = () => relationSheet();
-    $('#addFamily').onclick = () => familySheet();
     renderPeople();
   }
 }
@@ -1333,7 +1331,7 @@ function graphHandlers(after) {
   return {
     onNodeTap: (p) => personSheet(p),
     onLink: (a, b) => quickRelSheet(a, b, after),
-    onEmptyDoubleTap: () => quickPersonSheet(after),
+    onEmptyDoubleTap: () => personSheet(),
   };
 }
 // 스포 관계 목록: 관계도 아래 표로 모아서 '일어났어요'로 열기 (만난 두 사람 사이만)
@@ -1738,12 +1736,109 @@ function aliasRow(a = {}) {
   </div>`;
 }
 
+// 인물 시트 안에서 관계·가족을 바로 잇기
+const REL_QUICK = [
+  { t: '부모', kind: 'family', label: '부모·자식', role: 'parent' },
+  { t: '자녀', kind: 'family', label: '부모·자식', role: 'child' },
+  { t: '배우자', kind: 'love', label: '부부', role: 'spouse' },
+  { t: '형제자매', kind: 'family', label: '형제자매', role: 'sib' },
+  { t: '친척', kind: 'family', label: '친척' },
+  { t: '연인', kind: 'love', label: '연인' },
+  { t: '친구', kind: 'friend', label: '친구' },
+  { t: '하인', kind: 'etc', label: '하인' },
+  { t: '적', kind: 'enemy', label: '갈등' },
+];
+function personRelsHtml(p) {
+  const { relations, people } = state.current;
+  const nm = (id) => people.find((x) => x.id === id)?.name;
+  const mine = relations.filter((r) => (r.from === p.id || r.to === p.id) && nm(r.from) && nm(r.to));
+  if (!mine.length) return '';
+  return `<div class="prel-have">${mine.map((r) => {
+    const other = nm(r.from === p.id ? r.to : r.from);
+    const k = REL_KINDS[r.kind] || REL_KINDS.etc;
+    const lab = r.spoiler ? '🙈 ?' : r.label === '부모·자식' ? (r.to === p.id ? '부모' : '자녀') : r.label || k.label;
+    return `<button type="button" class="prel" data-open-rel="${r.id}" style="--rc:${k.color}"><i></i>${esc(other)}<small>${esc(lab)}</small></button>`;
+  }).join('')}</div>`;
+}
+function relRowHtml(selfId) {
+  const names = state.current.people.filter((x) => x.id !== selfId).map((x) => `<option value="${esc(x.name)}">`).join('');
+  return `<div class="rel-row">
+    <div class="rr-top"><input class="rr-name" placeholder="누구와" list="rrNames${selfId}" autocomplete="off"><input class="rr-label" placeholder="어떤 사이 (예: 언니)"><button class="al-del" type="button" aria-label="빼기">✕</button></div>
+    <datalist id="rrNames${selfId}">${names}</datalist>
+    <div class="rr-sug"></div>
+    <div class="rr-quick">${REL_QUICK.map((q, i) => `<button type="button" class="rq" data-q="${i}">${q.t}</button>`).join('')}</div>
+  </div>`;
+}
+function bindRelRow(row) {
+  const nameIn = $('.rr-name', row); const labIn = $('.rr-label', row);
+  $('.al-del', row).onclick = () => row.remove();
+  $$('.rq', row).forEach((b) => (b.onclick = () => {
+    const q = REL_QUICK[+b.dataset.q];
+    $$('.rq', row).forEach((x) => x.classList.toggle('on', x === b));
+    row.dataset.q = b.dataset.q;
+    labIn.value = q.t;
+  }));
+  labIn.oninput = () => { delete row.dataset.q; $$('.rq', row).forEach((x) => x.classList.remove('on')); };
+  nameIn.oninput = () => {
+    delete row.dataset.pid;
+    const v = nameIn.value.trim();
+    const m = v ? matchPerson(state.current.people, v) : { sure: true };
+    const sug = $('.rr-sug', row);
+    if (m.sure || !m.cands?.length) { sug.innerHTML = m.p && v ? '' : v ? '<small>새 인물로 만들어요</small>' : ''; return; }
+    sug.innerHTML = `<small>혹시</small>${m.cands.slice(0, 3).map((c) => `<button type="button" class="pick" data-id="${c.id}">${esc(c.name)}</button>`).join('')}<small>아니면 새 인물</small>`;
+    $$('.pick', sug).forEach((b) => (b.onclick = () => { nameIn.value = b.textContent; row.dataset.pid = b.dataset.id; sug.innerHTML = ''; }));
+  };
+}
+// 줄마다 인물을 찾거나 만들고 관계를 잇기. 가족은 자연스럽게 더 이어줌
+// (자녀 → 배우자도 부모로, 형제자매 → 부모도 그 사람의 부모로)
+async function saveRelRows(p, rows) {
+  const bookId = p.bookId || state.current.book.id;
+  const all = await db.byBook('people', bookId);
+  const existing = await db.byBook('relations', bookId);
+  const page = currentReadPage() || 0;
+  const out = [];
+  const has = (a, b, label) => [...existing, ...out].some((r) => r.label === label && ((r.from === a && r.to === b) || (r.from === b && r.to === a)));
+  const link = (a, b, kind, label) => { if (a && b && a !== b && !has(a, b, label)) out.push({ id: uid(), bookId, from: a, to: b, kind, label, page, createdAt: Date.now() + out.length }); };
+  let made = 0;
+  const items = [];
+  for (const row of rows) {
+    const name = $('.rr-name', row).value.trim();
+    if (!name) continue;
+    let o = (row.dataset.pid && all.find((x) => x.id === row.dataset.pid)) || (() => { const m = matchPerson(all, name); return m.sure ? m.p : null; })();
+    const q = row.dataset.q != null ? REL_QUICK[+row.dataset.q] : null;
+    if (!o) {
+      o = { id: uid(), bookId, name, aliases: [], firstPage: p.firstPage || page, createdAt: Date.now() + made, ...(q?.role && q.role !== 'spouse' && p.family ? { family: p.family } : {}) };
+      await db.put('people', o); all.push(o); made++;
+    }
+    const label = q ? q.label : $('.rr-label', row).value.trim();
+    const kind = q ? q.kind : label ? guessKind(label) || 'etc' : 'etc';
+    items.push({ o, q, kind, label });
+  }
+  const rel = (pred) => [...existing, ...out].filter(pred);
+  for (const { o, q, kind, label } of items) {
+    if (q?.role === 'parent') link(o.id, p.id, kind, label);
+    else if (q?.role === 'child') link(p.id, o.id, kind, label);
+    else link(p.id, o.id, kind, label);
+  }
+  // 가족 자동 잇기
+  const spouses = () => rel((r) => r.label === '부부' && (r.from === p.id || r.to === p.id)).map((r) => (r.from === p.id ? r.to : r.from));
+  const parentsOf = (id) => rel((r) => r.label === '부모·자식' && r.to === id).map((r) => r.from);
+  for (const { o, q } of items) {
+    if (q?.role === 'child') for (const sp of spouses()) link(sp, o.id, 'family', '부모·자식');
+    if (q?.role === 'sib') for (const pa of parentsOf(p.id)) link(pa, o.id, 'family', '부모·자식');
+    if (q?.role === 'spouse') for (const k of rel((r) => r.label === '부모·자식' && r.from === p.id).map((r) => r.to)) link(o.id, k, 'family', '부모·자식');
+  }
+  for (const r of out) await db.put('relations', r);
+  return { rels: out.length, people: made };
+}
+
 function personSheet(p) {
   const isNew = !p;
-  p = p ? structuredClone(p) : { id: uid(), bookId: state.current.book.id, name: '', aliases: [], createdAt: Date.now() };
+  p = p ? structuredClone(p) : { id: uid(), bookId: state.current.book.id, name: '', aliases: [], firstPage: currentReadPage() || 0, createdAt: Date.now() };
   const body = openSheet(`
-    <h3>${isNew ? '인물 추가' : '인물 편집'}</h3>
-    <label>대표 이름<input id="pName" value="${esc(p.name)}" placeholder="예: 엘리자베스 베넷"></label>
+    <h3>${isNew ? '인물 · 관계 추가' : '인물 편집'}</h3>
+    <label>대표 이름<input id="pName" value="${esc(p.name)}" placeholder="예: 엘리자베스 베넷" ${isNew ? 'list="pNameList" autocomplete="off"' : ''}></label>
+    ${isNew ? `<datalist id="pNameList">${state.current.people.map((x) => `<option value="${esc(x.name)}">`).join('')}</datalist><div class="p-exist" id="pExist" hidden></div>` : ''}
     <div class="grid2">
       <label>본가 · 성<input id="pFam" value="${esc(p.family || '')}" placeholder="예: 베넷가"></label>
       <label>처음 나온 쪽<input id="pFirst" type="number" inputmode="numeric" value="${p.firstPage || ''}"></label>
@@ -1756,6 +1851,10 @@ function personSheet(p) {
     <div class="field-title">다른 이름들 <small>애칭 · 호칭 · 결혼 후 이름 · 별명</small></div>
     <div id="aliasList">${(p.aliases || []).map(aliasRow).join('')}</div>
     <button class="ghost wide" id="addAlias" type="button">＋ 이름 추가</button>
+    <div class="field-title">관계 · 가족 <small>누구와 어떤 사이인지 · 없는 이름은 새 인물로 만들어요</small></div>
+    <div id="pRelHave">${personRelsHtml(p)}</div>
+    <div id="pRels"></div>
+    <button class="ghost wide" id="pAddRel" type="button">＋ 관계 추가</button>
     <label>메모${p.descSpoiler ? ' <small>스포 주의</small>' : ''}</label>
     ${p.descSpoiler ? `<button class="spoil-chip wide" type="button" id="pUnspoil">🙈 설명 보기 <small>스포 주의 · 한 번 보면 계속 보여요</small></button>` : ''}
     <textarea id="pDesc" class="desc-area" rows="2" placeholder="어떤 사람인지 한 줄" ${p.descSpoiler ? 'hidden' : ''}>${esc(p.desc || '')}</textarea>
@@ -1782,8 +1881,34 @@ function personSheet(p) {
   const bindDel = () => $$('.al-del', list).forEach((b) => (b.onclick = () => b.parentElement.remove()));
   bindDel();
   $('#addAlias', body).onclick = () => { list.insertAdjacentHTML('beforeend', aliasRow()); bindDel(); $$('.al-name', list).at(-1).focus(); };
+  const rels = $('#pRels', body);
+  const addRelRow = () => { rels.insertAdjacentHTML('beforeend', relRowHtml(p.id)); bindRelRow(rels.lastElementChild); };
+  $('#pAddRel', body).onclick = () => { addRelRow(); $('.rr-name', rels.lastElementChild).focus(); };
+  if (isNew) addRelRow();
+  $$('[data-open-rel]', body).forEach((b) => (b.onclick = async () => {
+    const r = state.current.relations.find((x) => x.id === b.dataset.openRel);
+    if (!r) return;
+    await closeTop();
+    if (r.spoiler) spoilerRelSheet(r.id, renderPeople); else relationSheet(r);
+  }));
   if (isNew) setTimeout(() => $('#pName', body).focus(), 300);
+  // 새로 만들기에서 이미 있는 이름을 적으면: 그 사람에게 관계만 더하기
+  const existingOf = () => { const m = isNew ? matchPerson(state.current.allPeople, $('#pName', body).value) : null; return m?.sure ? m.p : null; };
+  if (isNew) $('#pName', body).addEventListener('input', () => {
+    const e = existingOf();
+    $('#pExist', body).hidden = !e;
+    if (e) $('#pExist', body).innerHTML = `이미 있는 인물이에요 · 저장하면 <b>${esc(e.name)}</b>에게 아래 관계만 더해요 <button type="button" class="link" id="pGoEdit">인물 편집 열기</button>`;
+    $('#pGoEdit', body) && ($('#pGoEdit', body).onclick = async () => { await closeTop(); personSheet(state.current.people.find((x) => x.id === e.id) || e); });
+  });
   $('#pSave', body).onclick = async () => {
+    const ex = existingOf();
+    if (ex) {
+      const made = await saveRelRows(ex, $$('.rel-row', rels));
+      await afterChange();
+      await closeTop();
+      toast(made.rels ? `${ex.name}에게 관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}` : `${ex.name}은(는) 이미 있어요`);
+      return;
+    }
     p.name = $('#pName', body).value.trim();
     if (!p.name) { toast('대표 이름을 적어주세요'); return; }
     p.family = $('#pFam', body).value.trim();
@@ -1798,8 +1923,10 @@ function personSheet(p) {
       kind: $('.al-kind', r).value, name: $('.al-name', r).value.trim(), page: +$('.al-page', r).value || 0,
     })).filter((a) => a.name);
     await db.put('people', restoreHidden(p));
+    const made = await saveRelRows(p, $$('.rel-row', rels));
     await afterChange();
     await closeTop();
+    if (made.rels) toast(`관계 ${made.rels}개를 이었어요${made.people ? ` · 새 인물 ${made.people}명` : ''}`);
   };
   $('#pDel', body) && ($('#pDel', body).onclick = async () => {
     if (!confirm(`${p.name}을(를) 지울까요? 이 인물의 관계도 함께 지워져요.`)) return;
