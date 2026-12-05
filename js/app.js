@@ -7,7 +7,7 @@ import { createGraph, REL_KINDS, ALIAS_KINDS, familyColor, visibleAliases, marri
 import { Shelf, bookColor, colorOf, hiResCover } from './shelf3d.js';
 import { parseText, guessKind, ALIAS_WORDS } from './peopletext.js';
 
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.34.0';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -21,6 +21,7 @@ const state = {
   tab: 'quotes',
   shelfDirty: false,
   graph: null,
+  graphSearch: null, // 작은 관계도 위 검색칸 (홈 찾기에서 인물 골라 넘어올 때 쓰임)
   graphPage: null,
 };
 
@@ -731,6 +732,22 @@ function flashQuote(q) {
   el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash');
   el.addEventListener('animationend', () => el.classList.remove('flash'), { once: true });
 }
+// 책 아래 시트를 스크롤해서 el이 위에 붙는 탭 바로 아래에 오게 (flashQuote와 같은 맞춤 방식)
+function scrollPanelTo(el) {
+  const panel = $('#bookPanel');
+  if (!el || !panel) return;
+  const align = () => {
+    const pr = panel.getBoundingClientRect();
+    const tabs = panel.querySelector('.tabs');
+    const tr = tabs?.getBoundingClientRect();
+    const stuck = tr && tr.top <= pr.top + 40;
+    const headBottom = stuck ? tr.bottom : pr.top + (tabs ? tabs.offsetHeight : 0) + 40;
+    const delta = el.getBoundingClientRect().top - headBottom - 8;
+    if (Math.abs(delta) > 3) panel.scrollTo({ top: Math.max(0, panel.scrollTop + delta), behavior: 'smooth' });
+    return Math.abs(delta) > 3;
+  };
+  if (align()) setTimeout(align, 450);
+}
 function refreshPages() {
   if (!state.current || !shelf.openState || turning) return;
   const pages = quotePages();
@@ -776,6 +793,7 @@ function closeBookUI() {
   setTimeout(() => { p.hidden = true; p.classList.remove('expanded'); }, 300);
   state.graph?.destroy();
   state.graph = null;
+  state.graphSearch = null;
   state.current = null;
   const doClose = async () => {
     if (shelf.busy) { setTimeout(doClose, 100); return; }
@@ -1052,6 +1070,7 @@ function personPopover(pid, page) {
 }
 
 function renderPeople() {
+  state.graphSearch = null;
   const { book, quotes, people, relations } = state.current;
   const pages = bookPages(book, quotes);
   const maxP = Math.max(pages, ...people.map((p) => p.firstPage || 0), ...relations.map((r) => r.page || 0));
@@ -1125,7 +1144,7 @@ function renderPeople() {
   state.graph = createGraph($('#graphSvg'), graphHandlers());
   state.graph.setData(people, relations, page);
   $('#graphExpand').onclick = () => graphSheet(maxP);
-  attachGraphSearch($('#graphSvg').parentElement, () => state.graph, null, true);
+  state.graphSearch = attachGraphSearch($('#graphSvg').parentElement, () => state.graph, null, true);
 
   const slider = $('#pageSlider');
   slider.oninput = () => {
@@ -1227,6 +1246,17 @@ function attachGraphSearch(box, getGraph, onChange, inline) {
   inp.onfocus = show;
   if (btn) btn.onclick = () => { panel.hidden = false; box.classList.add('searching'); inp.focus(); };
   $('.gs-x', panel).onclick = () => { close(); getGraph()?.clearFocus(); };
+  // 다른 곳(홈 찾기)에서 인물을 골라 넘어왔을 때: 여기서 이름을 쳐서 고른 것과 똑같이 선택 (입력칸엔 친 글자, ✕로 해제)
+  return {
+    pickPerson: (id, typed) => {
+      const found = typed ? findPeople(typed, page()).find((x) => x.p.id === id) : null;
+      const p = found?.p || state.current?.people.find((x) => x.id === id);
+      if (!p) return false;
+      if (typed) { inp.value = typed; if (inline) $('.gs-x', panel).hidden = false; }
+      pick({ p, hit: found?.hit || null });
+      return true;
+    },
+  };
 }
 
 function bindFinder() {
@@ -2946,16 +2976,21 @@ async function searchSheet() {
     const ps = tagOnly || !nq ? [] : people.filter((p) => books[p.bookId] && !p.hidden).map((p) => sanitizePerson(p)).filter((p) => [p.name, ...(p.aliases || []).map((a) => a.name)].some((n) => normalizeName(n).includes(nq)));
     const mark = (s) => esc(s).replace(new RegExp(esc(raw).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`);
     out.innerHTML =
-      (ps.length ? `<h4 class="sec">인물</h4>${ps.map((p) => `<button class="sr person" data-b="${p.bookId}"><b>${esc(p.name)}</b> <small>${esc(books[p.bookId].title)}</small><div class="muted">${esc((p.aliases || []).map((a) => a.name).join(' · '))}</div></button>`).join('')}` : '') +
+      (ps.length ? `<h4 class="sec">인물</h4>${ps.map((p) => `<button class="sr person" data-b="${p.bookId}" data-p="${p.id}"><b>${esc(p.name)}</b> <small>${esc(books[p.bookId].title)}</small><div class="muted">${esc((p.aliases || []).map((a) => a.name).join(' · '))}</div></button>`).join('')}` : '') +
       (qs.length ? `<h4 class="sec">밑줄 ${qs.length}</h4>${qs.slice(0, 100).map((x) => `<button class="sr" data-b="${x.bookId}" data-q="${x.id}"><div class="sr-src">${esc(books[x.bookId].title)} · <b>p.${x.page || '?'}</b></div>${x.image ? `<img class="sr-img" src="${x.image}" alt="">` : ''}${x.text ? `<div class="sr-text">${tagOnly ? esc(x.text) : mark(x.text)}</div>` : ''}${x.note ? `<div class="muted">${tagOnly ? esc(x.note) : mark(x.note)}</div>` : ''}</button>`).join('')}` : '') ||
       '<div class="empty small">찾는 내용이 없어요</div>';
     $$('.sr', out).forEach((b) => (b.onclick = async () => {
+      const typed = input.value.trim();
       await closeTop();
       if (state.current) await closeTop();
       const wait = () => new Promise((r) => { const t = () => (shelf.openState || shelf.busy ? setTimeout(t, 80) : r()); t(); });
       await wait();
       await openBook(b.dataset.b, b.dataset.q);
-      if (b.classList.contains('person')) { state.tab = 'people'; renderPanel(); }
+      if (b.classList.contains('person') && state.current) {
+        state.tab = 'people'; renderPanel();
+        // 찾은 인물을 관계도에서 이미 톡 한 것처럼 선택: 관계도 안 검색에서 고른 것과 같은 모습 (그 인물 중심으로 펼치고, 위에 인물 카드)
+        if (b.dataset.p && state.graphSearch?.pickPerson(b.dataset.p, typed)) scrollPanelTo($('#bookPanel .gs-inline'));
+      }
     }));
   };
   input.oninput = run;
